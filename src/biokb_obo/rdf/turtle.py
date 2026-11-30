@@ -5,7 +5,7 @@ import shutil
 from typing import TypeVar
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, or_
 from sqlalchemy.orm import sessionmaker
 from tqdm import tqdm
 
@@ -153,20 +153,29 @@ class TurtleCreator:
                         Literal(term.name, datatype=XSD.string),
                     )
                 )
+                if term.definition:
+                    graph.add(
+                        triple=(
+                            term_entity,
+                            namespaces.REL_NS["definition"],
+                            Literal(term.definition, datatype=XSD.string),
+                        )
+                    )
         ttl_path = os.path.join(self.__ttls_folder, f"{models.Term.__tablename__}.ttl")
         graph.serialize(ttl_path, format="turtle")
         del graph
 
     def _create_icd11_xrefs(self) -> None:
-        logger.info("Creating xrefs file.")
+        logger.info("Creating icd11 xrefs file.")
 
         graph = get_empty_graph()
 
+        filter_condition = or_(
+            models.XRef.database == "icd11.foundation", models.XRef.database == "MESH"
+        )
         with self.Session() as session:
             xrefs: list[models.XRef] = (
-                session.query(models.XRef)
-                .filter(models.XRef.database == "icd11.foundation")
-                .all()
+                session.query(models.XRef).filter(filter_condition).all()
             )
 
             for xref in tqdm(xrefs, desc="Creating xref triples"):

@@ -69,7 +69,7 @@ class Neo4jImporter:
         """
         logger.info("Delete an existing graph in Neo4J with node label %s.", node_label)
         with self.driver.session() as session:
-            cypher: str = f"""MATCH (n:{node_label})
+            cypher: str = f"""MATCH (n) WHERE n:{node_label} and exists(n.{node_label})
                 CALL (n) {{
                 WITH n
                 DETACH DELETE n
