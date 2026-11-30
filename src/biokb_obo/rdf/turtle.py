@@ -180,10 +180,14 @@ class TurtleCreator:
 
             for xref in tqdm(xrefs, desc="Creating xref triples"):
                 term_node: URIRef = get_uri_ref(xref.term.iri)
-                xref_uri = "https://bioregistry.io/icd11:" + xref.reference_id
-                xref_node: URIRef = get_uri_ref(xref_uri)
+                if xref.database == "icd11.foundation":
+                    xref_uri = "https://bioregistry.io/icd11:" + xref.reference_id
+                else:
+                    xref_uri = xref.uri
+                if xref_uri:
+                    xref_node: URIRef = get_uri_ref(xref_uri)
 
-                graph.add((term_node, namespaces.REL_NS["HAS_XREF"], xref_node))
+                    graph.add((term_node, namespaces.REL_NS["HAS_XREF"], xref_node))
 
         ttl_path = os.path.join(self.__ttls_folder, f"{models.XRef.__tablename__}.ttl")
         graph.serialize(ttl_path, format="turtle")
