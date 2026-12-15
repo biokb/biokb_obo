@@ -1,36 +1,41 @@
 import logging
 import os
-import re
 import secrets
+from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
-from difflib import SequenceMatcher
-from typing import AsyncGenerator, List
+from typing import Annotated, Any
 
-import jellyfish
-import Levenshtein
 import uvicorn
-from biokb_ipni.api import schemas
-from biokb_ipni.api.query_tools import SASearchResults, build_dynamic_query
-from biokb_ipni.api.tags import Tag
-from biokb_ipni.constants import (
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from sqlalchemy import (
+    Engine,
+    NullPool,
+    StaticPool,
+    String,
+    Text,
+    create_engine,
+    event,
+    func,
+    select,
+    text,
+)
+from sqlalchemy.orm import Session, sessionmaker
+
+from biokb_obo.api import schemas
+from biokb_obo.api.tags import Tag
+from biokb_obo.constants import (
     DB_DEFAULT_CONNECTION_STR,
     NEO4J_PASSWORD,
     NEO4J_URI,
     NEO4J_USER,
     ZIPPED_TTLS_PATH,
 )
-from biokb_ipni.db import manager, models
-from biokb_ipni.rdf.neo4j_importer import Neo4jImporter
-from biokb_ipni.rdf.turtle import TurtleCreator
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from sqlalchemy import Engine, create_engine, func, or_, select
-from sqlalchemy.orm import Session, aliased
-
-# from database import SessionLocal
-from sqlalchemy.sql import text
+from biokb_obo.db import manager, models
+from biokb_obo.rdf.neo4j_importer import Neo4jImporter
+from biokb_obo.rdf.turtle import TurtleCreator
 
 # Configure logging
 logging.basicConfig(
@@ -38,58 +43,132 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-USERNAME = os.environ.get("IPNI_API_USERNAME", "admin")
-PASSWORD = os.environ.get("IPNI_API_PASSWORD", "admin")
+security = HTTPBasic()
+ADMIN_USERNAME = os.environ.get("OBO_API_USERNAME", "admin")
+ADMIN_PASSWORD = os.environ.get("OBO_API_PASSWORD", "admin")
+
+
+def _set_sqlite_pragmas(dbapi_connection, connection_record) -> None:
+    if dbapi_connection.__class__.__module__.startswith("sqlite3"):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA foreign_keys = ON")
+            cursor.execute("PRAGMA journal_mode = WAL")
+            cursor.execute("PRAGMA busy_timeout = 5000")
+        finally:
+            cursor.close()
 
 
 def get_engine() -> Engine:
-    conn_url = os.environ.get("CONNECTION_STR", DB_DEFAULT_CONNECTION_STR)
-    engine: Engine = create_engine(conn_url)
+    db_url = os.getenv("CONNECTION_STR", DB_DEFAULT_CONNECTION_STR)
+    if db_url.startswith("sqlite"):
+        is_memory = ":memory:" in db_url
+        sqlite_kwargs: dict[str, Any] = {
+            "connect_args": {"check_same_thread": False},
+        }
+        if is_memory:
+            sqlite_kwargs["poolclass"] = StaticPool
+        else:
+            sqlite_kwargs["poolclass"] = NullPool
+
+        engine = create_engine(db_url, **sqlite_kwargs)
+        event.listen(engine, "connect", _set_sqlite_pragmas)
+        return engine
+
+    engine: Engine = create_engine(
+        db_url,
+        pool_pre_ping=True,
+        pool_recycle=int(os.environ.get("DB_POOL_RECYCLE", "1800")),
+        pool_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+        max_overflow=int(os.environ.get("DB_POOL_MAX_OVERFLOW", "20")),
+        pool_timeout=int(os.environ.get("DB_POOL_TIMEOUT", "10")),
+    )
+    if engine.dialect.name == "sqlite":
+        with engine.connect() as connection:
+            connection.execute(text("PRAGMA foreign_keys=ON"))
+
     return engine
-
-
-def get_session():
-    engine: Engine = get_engine()
-    session = Session(bind=engine)
-    try:
-        yield session
-    finally:
-        session.close()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Initialize app resources on startup and cleanup on shutdown."""
-    engine = get_engine()
-    manager.DbManager(engine)
-    yield
-    # Clean up resources if needed
-    pass
+    """Manage the lifespan of the FastAPI application, including database engine setup and teardown."""
+    engine: Engine = get_engine()
+    logger.info(f"Setting up database engine {engine}")
+    models.Base.metadata.create_all(engine)
+    app.state.engine = engine
+    app.state.session_factory = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    try:
+        yield
+    finally:
+        engine.dispose()
 
 
-description = """The [International Plant Names Index](https://www.ipni.org/) (IPNI) 
-is a global database that records the published scientific names of plants, along with 
-their authorship and original publication details. Its main purpose is nomenclatural: 
-to document what names have been validly published, not whether those names 
-are currently accepted. 
-Unlike taxonomic databases such as Plants of the World Online (POWO), IPNI does not 
-provide taxonomic opinions, synonymy decisions, or 
-distribution data—it serves as an authoritative name registry rather than a 
-classification system.
+def get_session(request: Request) -> Iterator[Session]:
+    factory: sessionmaker[Session] = request.app.state.session_factory
+    with factory() as session:
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
 
-This is no official website of IPNI. This API provides programmatic access to
-IPNI data extracted with [biokb-ipni](https://pypi.org/project/biokb-ipni/).
+
+DBSession = Annotated[Session, Depends(get_session)]
+
+
+def search_model(
+    db: Session,
+    model: type[models.Base],
+    params: schemas.PaginationParams,
+) -> dict[str, int | list[models.Base]]:
+    filters = []
+    values = params.model_dump(exclude={"limit", "offset"}, exclude_none=True)
+    for field_name, value in values.items():
+        column = model.__table__.columns.get(field_name)
+        if column is None:
+            continue
+        if isinstance(column.type, (String, Text)):
+            filters.append(column.like(value))
+        else:
+            filters.append(column == value)
+
+    count_statement = select(func.count()).select_from(model).where(*filters)
+    statement = select(model).where(*filters).limit(params.limit).offset(params.offset)
+    try:
+        total_count = db.execute(count_statement).scalar_one()
+        results = list(db.execute(statement).scalars().all())
+        return {
+            "count": total_count,
+            "limit": params.limit,
+            "offset": params.offset,
+            "results": results,
+        }
+    except Exception as e:
+        logger.error(f"Error searching {model.__tablename__}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error searching {model.__tablename__}: {e}",
+        ) from e
+
+
+description = """Open biological ontology (OBO) data API.
+
+This is the BioKB implementation for accessing OBO data. Data are locally stored and managed within the BioKB infrastructure.
+
+If you use this API, please cite the BioKB implementation accordingly and provide appropriate credit to the OBO resources.
 
 References:
-- IPNI Website: https://www.ipni.org/
-- biokb-ipni package: https://pypi.org/project/biokb
-- IPNI (2026). International Plant Names Index. Published on the Internet 
-http://www.ipni.org, The Royal Botanic Gardens, Kew, Harvard University Herbaria & 
-Libraries and Australian National Herbarium. [Retrieved 19 January 2026].
+- OBO Website: https://www.obofoundry.org/
 """
 
 app = FastAPI(
-    title="IPNI Data API",
+    title="Open biological ontology (OBO) data API",
     description=description,
     version="0.1.0",
     lifespan=lifespan,
@@ -107,22 +186,38 @@ app.add_middleware(
 
 def run_api(host: str = "0.0.0.0", port: int = 8000) -> None:
     uvicorn.run(
-        app="biokb_ipni.api.main:app",
+        app="biokb_obo.api.main:app",
         host=host,
         port=port,
         log_level="warning",
     )
 
 
-def verify_credentials(credentials: HTTPBasicCredentials = Depends(HTTPBasic())):
-    is_correct_username = secrets.compare_digest(credentials.username, USERNAME)
-    is_correct_password = secrets.compare_digest(credentials.password, PASSWORD)
+def verify_credentials(
+    credentials: Annotated[HTTPBasicCredentials, Depends(security)],
+) -> str:
+    if not ADMIN_USERNAME or not ADMIN_PASSWORD:
+        logger.error("Import credentials are not configured")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Authentication is not configured",
+        )
+
+    is_correct_username = secrets.compare_digest(
+        credentials.username.encode("utf-8"),
+        ADMIN_USERNAME.encode("utf-8"),
+    )
+    is_correct_password = secrets.compare_digest(
+        credentials.password.encode("utf-8"),
+        ADMIN_PASSWORD.encode("utf-8"),
+    )
     if not (is_correct_username and is_correct_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
             headers={"WWW-Authenticate": "Basic"},
         )
+    return credentials.username
 
 
 ###############################################################################
@@ -130,17 +225,34 @@ def verify_credentials(credentials: HTTPBasicCredentials = Depends(HTTPBasic()))
 ###############################################################################
 @app.post(
     path="/import_data/",
-    response_model=dict[str, int],
+    response_model=manager.ImportStatistics,
     tags=[Tag.DB_MANAGE],
+    summary="Download and import OBO data into the database",
 )
 async def import_data(
-    credentials: HTTPBasicCredentials = Depends(verify_credentials),
+    _username: Annotated[str, Depends(verify_credentials)],
+    ontologies: str = Query(
+        default="bto, doid",
+        description=(
+            "Provide a list of OBO ontology names separated by commas. "
+            "Please check the available ontologies on the OBO Foundry website https://obofoundry.org/. "
+            "Use the ID like go for Gene Ontology."
+        ),
+    ),
     force_download: bool = Query(
         False,
         description=(
             "Whether to re-download data files even if they already exist,"
             " ensuring the newest version."
         ),
+    ),
+    rebuild: bool = Query(
+        False,
+        description=("Whether to rebuild the whole database from scratch."),
+    ),
+    overwrite: bool = Query(
+        False,
+        description=("Overwrites ontologies if already exists in the database."),
     ),
     delete_files: bool = Query(
         False,
@@ -149,15 +261,22 @@ async def import_data(
             " after importing them into the database."
         ),
     ),
-) -> dict[str, int]:
+) -> manager.ImportStatistics:
     """Download data (if not exists) and load in database.
 
-    Can take up to 15 minutes to complete.
+    This endpoint allows you to import OBO ontology data into the database.
+    You can specify which ontologies to import, whether to force download,
+    rebuild the database, and overwrite existing data.
     """
     try:
         dbm = manager.DbManager()
-        result = dbm.import_data(
-            force_download=force_download, delete_files=delete_files
+        obo_names = [name.strip() for name in ontologies.split(",")]
+        result: manager.ImportStatistics = dbm.import_data(
+            obo_names=obo_names,
+            force_download=force_download,
+            rebuild=rebuild,
+            overwrite=overwrite,
+            delete_files=delete_files,
         )
     except Exception as e:
         logger.error(f"Error importing data: {e}")
@@ -168,33 +287,42 @@ async def import_data(
     return result
 
 
-@app.get("/export_ttls/", tags=[Tag.DB_MANAGE])
-async def get_report(
-    credentials: HTTPBasicCredentials = Depends(verify_credentials),
-    force_create: bool = Query(
-        False,
-        description="Whether to re-generate the TTL files even if they already exist.",
+@app.get("/export_turtles/", tags=[Tag.DB_MANAGE], summary="Export RDF(turtle) files")
+async def export_turtles(
+    _username: Annotated[str, Depends(verify_credentials)],
+    ontologies: str = Query(
+        default="bto, doid",
+        description=(
+            "Provide a list of OBO ontology names separated by commas. "
+            "Please check the available ontologies on the OBO Foundry website."
+        ),
     ),
 ) -> FileResponse:
-
-    file_path = ZIPPED_TTLS_PATH
-    if not os.path.exists(file_path) or force_create:
-        try:
-            TurtleCreator().create_turtles()
-        except Exception as e:
-            logger.error(f"Error generating TTL files: {e}")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Error generating TTL files. Data already imported?",
-            ) from e
+    try:
+        obo_names = [name.strip() for name in ontologies.split(",")]
+        # check if obo_names exists in database
+        dbm = manager.DbManager()
+        for name in obo_names:
+            if not dbm._ontology_exists(name):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Ontology '{name}' not found in the database.",
+                )
+        TurtleCreator().create_turtles(obo_names=obo_names)
+    except Exception as e:
+        logger.error(f"Error generating TTL files: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating TTL files. Data already imported? {e}",
+        ) from e
     return FileResponse(
-        path=file_path, filename="ttls.zip", media_type="application/zip"
+        path=ZIPPED_TTLS_PATH, filename="ttls.zip", media_type="application/zip"
     )
 
 
 @app.get("/import_neo4j/", tags=[Tag.DB_MANAGE])
 async def import_neo4j(
-    credentials: HTTPBasicCredentials = Depends(verify_credentials),
+    _username: Annotated[str, Depends(verify_credentials)],
     uri: str | None = Query(
         default=os.environ.get("NEO4J_URI") or NEO4J_URI,
         description="The Neo4j URI. If not provided, "
@@ -218,7 +346,7 @@ async def import_neo4j(
                 status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
                 detail=(
                     "Zipped TTL files not found. Please "
-                    "generate them first using /export_ttls/ endpoint."
+                    "generate them first using /export_turtles/ endpoint."
                 ),
             )
         importer = Neo4jImporter(neo4j_uri=uri, neo4j_user=user, neo4j_pwd=password)
@@ -232,463 +360,210 @@ async def import_neo4j(
     return {"status": "Neo4j import completed successfully."}
 
 
-###############################################################################
-# Name
-###############################################################################
-@app.get("/name/by_id/", response_model=schemas.Name, tags=[Tag.NAME])
-async def get_name_by_id(
-    name_id: str = Query(
-        ...,
-        description="Name ID to search for",
-        openapi_examples={
-            "Achillea millefolium L.,": {"value": "2294-2"},
-            "Aloe perfoliata var. vera L.": {"value": "60476901-2"},
-        },
-    ),
-    session: Session = Depends(get_session),
-) -> models.Name | None:
-    """Get a IPNI entry by the name ID."""
-    obj = session.get(models.Name, name_id)
-    if not obj:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Name with id={name_id} not found.",
-        )
-    return obj
-
-
-@app.get(
-    "/names/find_similar",
-    response_model=list[schemas.NameSearchSimilarNameResult],
-    tags=[Tag.NAME],
+@app.delete(
+    "/delete_ontology/",
+    tags=[Tag.DB_MANAGE],
+    summary="Delete an ontology by internal ID or ontology name.",
 )
-async def names_find_similar(
-    session: Session = Depends(get_session),
-    search_for_name: str = Query(
-        ...,
-        description="Name to search for",
-        openapi_examples={
-            "example 1": {"value": "acHila meliflium"},
-            "example 2": {"value": "Almue Fera"},
-        },
+async def delete_ontology(
+    _username: Annotated[str, Depends(verify_credentials)],
+    db: DBSession,
+    internal_id: int | None = Query(
+        None, description="Internal ID of the ontology to delete"
     ),
-):
-    """Fuzzy search for similar names using LEVENSHTEIN algorithm."""
-    search_for_name = re.sub(r"\s+", " ", search_for_name.strip())
-    name_splitted = [x.strip() for x in search_for_name.split(" ")]
+    ontology_name: str | None = Query(
+        None, description="Ontology ID as you found on https://obofoundry.org/ e.g. go"
+    ),
+) -> dict[str, str]:
+    """Delete an ontology by internal ID or ontology ID. Check /ontologies/ for available IDs."""
+    if internal_id is None and ontology_name is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Either internal_id or ontology_name must be provided.",
+        )
 
-    stmt = select(models.Name.scientific_name, models.Name.id).select_from(models.Name)
-
-    # First, check for exact match
-    # If an exact match is found, return it immediately.
-    exact_results = session.execute(
-        stmt.where(models.Name.scientific_name == search_for_name)
-    ).all()
-    if exact_results:
-        return_values = []
-        for exact_result in exact_results:
-            return_values.append(
-                schemas.NameSearchSimilarNameResult(
-                    calculate_with="exact",
-                    scientific_name=exact_result.scientific_name,
-                    similarity=1.0,
-                    ipni_id=exact_result.id,
-                )
+    try:
+        ontology = None
+        if internal_id is not None:
+            ontology = db.get(models.Ontology, internal_id)
+        elif ontology_name is not None:
+            ontology = (
+                db.query(models.Ontology)
+                .filter(models.Ontology.name == ontology_name)
+                .first()
             )
-        return return_values
 
-    # If no exact match, use phonetic similarity with Metaphone algorithm
-    # Metaphone is better than soundex for non-English names including Latin scientific names
-    # Also try Jaro-Winkler which works well for scientific names with shared prefixes
-    name_metaphone = jellyfish.metaphone(search_for_name)
-    first_letter = search_for_name[0].upper()
-
-    # Get names that start with same letter to reduce the dataset for phonetic comparison
-    candidate_stmt = (
-        select(models.Name.scientific_name, models.Name.id)
-        .select_from(models.Name)
-        .where(models.Name.scientific_name.like(f"{first_letter}%"))
-    )
-
-    candidates = session.execute(candidate_stmt).all()
-
-    # Filter candidates by Metaphone similarity and Jaro-Winkler
-    phonetic_matches = []
-    for candidate in candidates:
-        candidate_metaphone = jellyfish.metaphone(candidate.scientific_name)
-
-        # Check if metaphone codes match
-        metaphone_match = name_metaphone == candidate_metaphone
-
-        # Also check Jaro-Winkler similarity for scientific names (good for genus/species prefixes)
-        jaro_similarity = jellyfish.jaro_winkler_similarity(
-            search_for_name.lower(), candidate.scientific_name.lower()
-        )
-
-        if metaphone_match or jaro_similarity > 0.8:
-            # Calculate combined similarity score
-            sequence_ratio = SequenceMatcher(
-                None, search_for_name.lower(), candidate.scientific_name.lower()
-            ).ratio()
-            final_similarity = max(jaro_similarity, sequence_ratio)
-
-            if final_similarity > 0.5:
-                phonetic_matches.append(
-                    schemas.NameSearchSimilarNameResult(
-                        calculate_with="metaphone_jaro",
-                        scientific_name=candidate.scientific_name,
-                        ipni_id=candidate.id,
-                        similarity=round(final_similarity, 2),
-                    )
-                )
-
-    if phonetic_matches:
-        return sorted(phonetic_matches, key=lambda x: x.similarity, reverse=True)[:30]
-
-    results = []
-    ratios = []
-    # If no phonetic matches, fall back to pattern-based search with Levenshtein distance
-
-    if len(name_splitted) < 2:
-        search_str = f"{search_for_name}%"
-    else:
-        search_str = f"{name_splitted[0]}% {name_splitted[1]}%"
-    stmt3 = (
-        select(models.Name.scientific_name, models.Name.id)
-        .select_from(models.Name)
-        .where(models.Name.scientific_name.like(search_str))
-    )
-    results = session.execute(stmt3).all()
-
-    # check for similarity
-
-    for result in results:
-        ratio = SequenceMatcher(None, search_for_name, result.scientific_name).ratio()
-        if ratio > 0.3:  # Threshold for similarity
-            ratios.append(
-                schemas.NameSearchSimilarNameResult(
-                    calculate_with="pattern_match",
-                    scientific_name=result.scientific_name,
-                    ipni_id=result.id,
-                    similarity=round(ratio, 2),
-                )
+        if not ontology:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Ontology not found.",
             )
-    if ratios:
-        return sorted(ratios, key=lambda x: x.similarity, reverse=True)
-
-    # if no results Levenshtein
-    if not ratios:
-        stmt4 = stmt.where(
-            or_(
-                models.Name.scientific_name.like(f"{search_for_name[0]}%"),
-                models.Name.scientific_name.like(f"%{search_for_name[-4:]}"),
-            )
-        )
-        results = session.execute(stmt4).all()
-
-        for result in results:
-            ratio = Levenshtein.ratio(search_for_name, result.scientific_name)
-            if ratio > 0.3:
-                ratios.append(
-                    schemas.NameSearchSimilarNameResult(
-                        calculate_with="levenshtein",
-                        scientific_name=result.scientific_name,
-                        ipni_id=result.id,
-                        similarity=round(ratio, 2),  # Convert to percentage
-                    )
-                )
-        if ratios:
-            return sorted(ratios, key=lambda x: x.similarity, reverse=True)[:3]
-
-    if not results:
+        db.delete(ontology)
+        db.commit()
+    except Exception as e:
+        logger.error(f"Error deleting ontology: {e}")
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Name '{search_for_name}' not found.",
-        )
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error deleting ontology: {e}",
+        ) from e
+    return {"status": f"Ontology '{ontology.name}' deleted successfully."}
 
 
-@app.get("/name/ranks/", tags=[Tag.NAME])
-async def name_ranks(
-    session: Session = Depends(get_session),
-):
-    """Get all distinct ranks in names."""
-    ranks = (
-        session.query(models.Name.rank, func.count(models.Name.rank))
-        .group_by(models.Name.rank)
-        .order_by(func.count(models.Name.rank).desc())
-        .all()
-    )
-    return [{"rank": r[0], "count": r[1]} for r in ranks if r[0] is not None]
-
-
-@app.get("/name/statuses/", tags=[Tag.NAME])
-async def name_statuses(
-    session: Session = Depends(get_session),
-):
-    """Get all distinct status in names."""
-    statuses = (
-        session.query(models.Name.status, func.count(models.Name.status).label("count"))
-        .group_by(models.Name.status)
-        .order_by(func.count(models.Name.status).desc())
-        .all()
-    )
-    result = [
-        {"status": s.status, "count": s.count} for s in statuses if s.status is not None
-    ]
-    print(result)
-    return result
-
-
-@app.get(
-    "/names/search/", response_model=schemas.NameSearchResult | dict, tags=[Tag.NAME]
+@app.delete(
+    "/delete_ontologies/", tags=[Tag.DB_MANAGE], summary="Delete all ontologies"
 )
-async def search_names(
-    search: schemas.NameSearch = Depends(schemas.NameSearch),
-    session: Session = Depends(get_session),
-):
-    """Searches for names based on various fields.
-
-    **Tips**:
-    - Use `%` as wildcard for partial matches in string fields.
-    - Get family_id from `/families/search/` endpoint.
-    """
-    return build_dynamic_query(
-        search_obj=search,
-        model_cls=models.Name,
-        session=session,
-    )
-
-
-###############################################################################
-# Reference
-###############################################################################
-@app.get("/reference/by_id/", response_model=schemas.Reference, tags=[Tag.REFERENCE])
-async def get_reference(
-    ref_id: str = Query(
-        ...,
-        description="Reference ID to search for",
-        openapi_examples={
-            "example 1": {"value": "1071-2$v2"},
-            "example 2": {"value": "918-2$v4"},
-        },
-    ),
-    session: Session = Depends(get_session),
-) -> models.Reference | None:
-    obj = session.get(models.Reference, ref_id)
-    if not obj:
+async def delete_all_ontologies(
+    _username: Annotated[str, Depends(verify_credentials)],
+    db: DBSession,
+) -> dict[str, str]:
+    """Delete all ontologies."""
+    try:
+        engine = get_engine()
+        models.Base.metadata.drop_all(bind=engine)
+        models.Base.metadata.create_all(bind=engine)
+    except Exception as e:
+        logger.error(f"Error deleting all ontologies: {e}")
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Reference with id={ref_id} not found.",
-        )
-    return obj
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error deleting all ontologies: {e}",
+        ) from e
+    return {"status": "All ontologies deleted successfully."}
+
+
+########################################################################
+# OBO API endpoints
+########################################################################
 
 
 @app.get(
-    "/references/search/",
-    response_model=schemas.ReferenceSearchResult,
-    tags=[Tag.REFERENCE],
+    "/ontologies/",
+    response_model=schemas.SearchResponse[schemas.OntologySchema],
+    tags=[Tag.OBO],
 )
-async def search_references(
-    search: schemas.ReferenceSearch = Depends(schemas.ReferenceSearch),
-    session: Session = Depends(get_session),
-) -> SASearchResults | dict[str, str]:
-    return build_dynamic_query(
-        search_obj=search,
-        model_cls=models.Reference,
-        session=session,
-    )
-
-
-# ###############################################################################
-# Family
-# ###############################################################################
-@app.get("/family/by_id/", response_model=schemas.Family, tags=[Tag.FAMILY])
-async def get_family(
-    id: str = Query(
-        ...,
-        description="Family ID to search for",
-        openapi_examples={
-            "Stemonaceae": {"value": 329},
-            "Nymphaeaceae": {"value": 57},
-        },
-    ),
-    session: Session = Depends(get_session),
-):
-    """Get a family by internal database ID (used in names).
-
-    Additionally returns the associated name IDs.
-    """
-    family: manager.Family | None = session.get(models.Family, id)
-    if not family:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Family with id={id} not found.",
-        )
-    else:
-        # get name_ids
-        stmt = select(models.Name.id).filter(models.Name.family_id == family.id)
-        result = session.execute(stmt).all()
-        name_ids = [id for (id,) in result]
-    family_dict = schemas.Family.model_validate(family).model_dump()
-    return {**family_dict, "name_ids": name_ids}
-
-
-@app.get("/families/", response_model=List[schemas.FamilyWithId], tags=[Tag.FAMILY])
-async def family_families(
-    session: Session = Depends(get_session),
-) -> List[models.Family]:
-    """Get all distinct families.
-
-    - **tax_id**: NCBI Taxonomy ID for the family https://purl.obolibrary.org/obo/NCBITaxon_{tax_id}.
-    - **id**: internal database ID for the family which can be used to link with names.
-    """
-    return session.query(models.Family).order_by(models.Family.family).all()
+async def get_ontologies(
+    db: DBSession,
+    filters: Annotated[schemas.OntologySearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve ontologies."""
+    return search_model(db, models.Ontology, filters)
 
 
 @app.get(
-    "/families/search/", response_model=schemas.FamilySearchResult, tags=[Tag.FAMILY]
+    "/terms/",
+    response_model=schemas.SearchResponse[schemas.TermSchema],
+    tags=[Tag.OBO],
 )
-async def search_families(
-    search: schemas.FamilySearch = Depends(schemas.FamilySearch),
-    session: Session = Depends(get_session),
-) -> SASearchResults | dict[str, str]:
-    return build_dynamic_query(
-        search_obj=search,
-        model_cls=models.Family,
-        session=session,
-    )
-
-
-# ###############################################################################
-# # NameRelation
-# ###############################################################################
-
-
-@app.get("/name_relation_types/", tags=[Tag.NAME_RELATION])
-async def name_relation_types(
-    session: Session = Depends(get_session),
-) -> List[str]:
-    """Get all distinct types in name relations."""
-    types = (
-        session.query(models.NameRelation.type).group_by(models.NameRelation.type).all()
-    )
-    return [t[0] for t in types if t[0] is not None]
+async def search_terms(
+    db: DBSession,
+    filters: Annotated[schemas.TermSearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve terms."""
+    return search_model(db, models.Term, filters)
 
 
 @app.get(
-    "/name_relations/search/",
-    response_model=schemas.NameRelationSearchResult,
-    tags=[Tag.NAME_RELATION],
+    "/parent_children/",
+    response_model=schemas.SearchResponse[schemas.ParentChildSchema],
+    tags=[Tag.OBO],
 )
-async def search_name_relations(
-    search: schemas.NameRelationSearch = Depends(schemas.NameRelationSearch),
-    session: Session = Depends(get_session),
-):
-    Name = aliased(models.Name)
-    RelatedName = aliased(models.Name)
+async def search_parent_children(
+    db: DBSession,
+    filters: Annotated[schemas.ParentChildSearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve parent-child links."""
+    return search_model(db, models.ParentChild, filters)
+
+
+@app.get(
+    "/relation_types/",
+    response_model=schemas.SearchResponse[schemas.RelationTypeSchema],
+    tags=[Tag.OBO],
+)
+async def search_relation_types(
+    db: DBSession,
+    filters: Annotated[schemas.RelationTypeSearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve relation types."""
+    return search_model(db, models.RelationType, filters)
+
+
+@app.get(
+    "/relations/",
+    response_model=schemas.SearchResponse[schemas.RelationSchema],
+    tags=[Tag.OBO],
+)
+async def search_relations(
+    db: DBSession,
+    filters: Annotated[schemas.RelationSearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve relations."""
+    return search_model(db, models.Relation, filters)
+
+
+@app.get(
+    "/synonyms/",
+    response_model=schemas.SearchResponse[schemas.SynonymSchema],
+    tags=[Tag.OBO],
+)
+async def search_synonyms(
+    db: DBSession,
+    filters: Annotated[schemas.SynonymSearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve synonyms."""
+    return search_model(db, models.Synonym, filters)
+
+
+@app.get(
+    "/identifiers/",
+    response_model=schemas.SearchResponse[schemas.IdentifierSchema],
+    tags=[Tag.OBO],
+)
+async def search_identifiers(
+    db: DBSession,
+    filters: Annotated[schemas.IdentifierSearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve identifiers."""
+    return search_model(db, models.Identifier, filters)
+
+
+@app.get(
+    "/xrefs/",
+    response_model=schemas.SearchResponse[schemas.XRefSchema],
+    tags=[Tag.OBO],
+)
+async def search_xrefs(
+    db: DBSession,
+    filters: Annotated[schemas.XRefSearch, Query()],
+) -> dict[str, int | list[models.Base]]:
+    """Search and retrieve cross-references."""
+    return search_model(db, models.XRef, filters)
+
+
+@app.get(
+    "/xrefs_databases/",
+    response_model=list[schemas.XRefsDatabasesSchema],
+    tags=[Tag.OBO],
+)
+async def get_xrefs_databases(
+    db: DBSession,
+    obo_names: Annotated[list[str], Query()] = [],
+) -> list[schemas.XRefsDatabasesSchema]:
+    """Search and retrieve cross-reference databases and counts."""
     stmt = (
         select(
-            models.NameRelation.type,
-            models.NameRelation.name_id,
-            models.NameRelation.related_name_id,
-            Name.scientific_name.label("name"),
-            RelatedName.scientific_name.label("related_name"),
+            models.Ontology.name, models.XRef.database, func.count(models.XRef.database)
         )
-        .select_from(models.NameRelation)
-        .join(Name, models.NameRelation.name)
-        .join(RelatedName, models.NameRelation.related_name)
+        .select_from(models.XRef)
+        .join(models.Term)
+        .join(models.Ontology)
+        .group_by(models.Ontology.name, models.XRef.database)
+        .order_by(models.Ontology.name, models.XRef.database)
     )
-    filters = []
-    if search.type:
-        filters.append(models.NameRelation.type == search.type)
-    if search.related_name:
-        filters.append(RelatedName.scientific_name.like(search.related_name))
-    if search.related_name_id:
-        filters.append(models.NameRelation.related_name_id == search.related_name_id)
-    if search.name:
-        filters.append(Name.scientific_name.like(search.name))
-    if filters:
-        stmt = stmt.where(*filters)
-    # count the total before offset/limit
-    total = session.execute(stmt.with_only_columns(func.count())).scalar_one()
-    results = session.execute(stmt.offset(search.offset).limit(search.limit)).all()
-    return {
-        "count": total,
-        "results": results,
-        "offset": search.offset,
-        "limit": search.limit,
-    }
-
-
-###############################################################################
-# TypeMaterial
-###############################################################################
-@app.get(
-    "/type_material/{id}",
-    response_model=schemas.TypeMaterial,
-    tags=[Tag.TYPE_MATERIAL],
-)
-async def get_type_material(
-    id: int, session: Session = Depends(get_session)
-) -> models.TypeMaterial | None:
-    obj = session.get(models.TypeMaterial, id)
-    if not obj:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Type material with id={id} not found.",
+    for obo_name in obo_names:
+        stmt = stmt.where(models.Ontology.name.ilike(obo_name))
+    return [
+        schemas.XRefsDatabasesSchema(
+            ontology_name=row[0], xref_database=row[1], count=row[2]
         )
-    return obj
-
-
-@app.get(
-    "/type_materials/search/",
-    response_model=schemas.TypeMaterialSearchResult,
-    tags=[Tag.TYPE_MATERIAL],
-)
-async def search_type_materials(
-    search: schemas.TypeMaterialSearch = Depends(schemas.TypeMaterialSearch),
-    session: Session = Depends(get_session),
-) -> SASearchResults | dict[str, str]:
-    return build_dynamic_query(
-        search_obj=search,
-        model_cls=models.TypeMaterial,
-        session=session,
-    )
-
-
-###############################################################################
-# Location
-###############################################################################
-
-
-@app.get(
-    "/location/{id}",
-    response_model=schemas.Location,
-    tags=[Tag.LOCATION],
-)
-async def get_location(
-    id: int, session: Session = Depends(get_session)
-) -> models.Location | None:
-    obj = session.get(models.Location, id)
-    if not obj:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Location with id={id} not found.",
-        )
-    return obj
-
-
-@app.get(
-    "/locations/search/",
-    response_model=schemas.LocationSearchResult,
-    tags=[Tag.LOCATION],
-)
-async def search_locations(
-    search: schemas.LocationSearch = Depends(schemas.LocationSearch),
-    session: Session = Depends(get_session),
-) -> SASearchResults | dict[str, str]:
-    return build_dynamic_query(
-        search_obj=search,
-        model_cls=models.Location,
-        session=session,
-    )
+        for row in db.execute(stmt).fetchall()
+    ]

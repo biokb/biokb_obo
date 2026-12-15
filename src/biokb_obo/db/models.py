@@ -20,26 +20,12 @@ class Ontology(Base):
     description: Mapped[str | None] = mapped_column(Text)
     license: Mapped[str | None] = mapped_column(String(255))
 
-    # relationships
     terms: Mapped[list["Term"]] = relationship(
         back_populates="ontology", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
 class Term(Base):
-    """Class representing a OBO term.
-
-    Attributes:
-        id (str): The OBO unique term identifier.
-        name (str): The name of the term.
-        definition (str | None): The definition of the term.
-        ontology_id (str): Foreign key to the ontology.
-        ontology (Ontology): Relationship to the Ontology.
-        synonyms (list[Synonym]): Relationship to the Synonyms.
-        identifiers (list[Identifier]): Relationship to the Identifiers.
-        xrefs (list[XRef]): Relationship to the XRefs.
-    """
-
     __tablename__ = prefix + "term"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -47,10 +33,10 @@ class Term(Base):
     name: Mapped[str] = mapped_column(String(length=1024))
     definition: Mapped[str | None] = mapped_column(Text)
 
-    # foreign key
-    ontology_id: Mapped[str] = mapped_column(ForeignKey(prefix + "ontology.id"))
+    ontology_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "ontology.id", ondelete="CASCADE")
+    )
 
-    # relationships
     ontology: Mapped["Ontology"] = relationship(
         back_populates="terms", passive_deletes=True
     )
@@ -63,7 +49,6 @@ class Term(Base):
     xrefs: Mapped[list["XRef"]] = relationship(
         back_populates="term", cascade="all, delete-orphan", passive_deletes=True
     )
-
     children_relationships: Mapped[list["ParentChild"]] = relationship(
         foreign_keys="[ParentChild.parent_id]",
         back_populates="parent",
@@ -94,12 +79,13 @@ class ParentChild(Base):
     __tablename__ = prefix + "parent_child"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    parent_id: Mapped[int] = mapped_column(ForeignKey(prefix + "term.id"))
-    child_id: Mapped[int] = mapped_column(ForeignKey(prefix + "term.id"))
+    parent_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "term.id", ondelete="CASCADE")
+    )
+    child_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "term.id", ondelete="CASCADE")
+    )
 
-    # TODO: IntegrityError: (pymysql.err.IntegrityError) (1452, 'Cannot add or update a child row: a foreign key constraint fails (`biokb`.`obo_parent_child`, CONSTRAINT `obo_parent_child_ibfk_1` FOREIGN KEY (`parent_id`) REFERENCES `obo_term` (`id`))')
-    # [SQL: INSERT INTO obo_parent_child (parent_id, child_id) VALUES (%(parent_id)s, %(child_id)s)]
-    # relationships
     parent: Mapped["Term"] = relationship(
         foreign_keys=[parent_id], back_populates="children_relationships"
     )
@@ -134,10 +120,14 @@ class Relation(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    subject_id: Mapped[int] = mapped_column(ForeignKey(prefix + "term.id"))
-    object_id: Mapped[int] = mapped_column(ForeignKey(prefix + "term.id"))
+    subject_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "term.id", ondelete="CASCADE")
+    )
+    object_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "term.id", ondelete="CASCADE")
+    )
     relation_type_id: Mapped[int] = mapped_column(
-        ForeignKey(prefix + "relation_type.id")
+        ForeignKey(prefix + "relation_type.id", ondelete="CASCADE")
     )
 
     subject: Mapped["Term"] = relationship(
@@ -153,7 +143,9 @@ class Synonym(Base):
     __tablename__ = prefix + "synonym"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    term_id: Mapped[int] = mapped_column(ForeignKey(prefix + "term.id"))
+    term_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "term.id", ondelete="CASCADE")
+    )
     synonym: Mapped[str] = mapped_column(Text)
     type: Mapped[str | None] = mapped_column(String(100))
     term: Mapped["Term"] = relationship(back_populates="synonyms")
@@ -163,7 +155,9 @@ class Identifier(Base):
     __tablename__ = prefix + "identifier"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    term_id: Mapped[int] = mapped_column(ForeignKey(prefix + "term.id"))
+    term_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "term.id", ondelete="CASCADE")
+    )
     identifier: Mapped[str] = mapped_column(String(255))
 
     term: Mapped["Term"] = relationship(back_populates="identifiers")
@@ -173,7 +167,9 @@ class XRef(Base):
     __tablename__ = prefix + "xref"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    term_id: Mapped[int] = mapped_column(ForeignKey(prefix + "term.id"))
+    term_id: Mapped[int] = mapped_column(
+        ForeignKey(prefix + "term.id", ondelete="CASCADE")
+    )
     database: Mapped[str] = mapped_column(String(100))
     reference_id: Mapped[str] = mapped_column(String(255))
     uri: Mapped[str | None] = mapped_column(String(1000))

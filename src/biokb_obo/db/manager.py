@@ -2,7 +2,6 @@
 
 import logging
 import os
-from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -10,7 +9,8 @@ import owlready2.namespace
 import requests
 from owlready2 import ThingClass, get_ontology
 from owlready2.class_construct import Restriction
-from sqlalchemy import Delete, Engine, Row, Select, create_engine, delete, or_, select
+from pydantic import BaseModel
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.session import Session
 from tqdm import tqdm
@@ -66,6 +66,21 @@ SYNONYM_ATTRIBUTES = {
 }
 
 
+class OntologyImportStatistics(BaseModel):
+    ontology: str
+    terms: int
+    relations: int
+    synonyms: int
+    identifiers: int
+    xrefs: int
+
+
+class ImportStatistics(BaseModel):
+    ontologies: list[OntologyImportStatistics] = []
+    skipped: list[dict[str, str]] = []
+    relation_types: int = 0
+
+
 def _ontology_name(obo_name: str) -> str:
     """Return the name under which an OBO ontology is stored in the database.
 
@@ -88,6 +103,7 @@ def _create_ontology(
         models.Ontology: The flushed ontology record (its ``id`` is set).
     """
     metadata = onto.metadata
+    print("Metadata description:", metadata.description)
     ontology = models.Ontology(
         name=onto.name,
         iri=onto.base_iri,
@@ -280,6 +296,9 @@ class DbManager:
         self.__data_folder: str = DATA_FOLDER
         connection_str: str = os.getenv("CONNECTION_STR", DB_DEFAULT_CONNECTION_STR)
         self.__engine: Engine = engine if engine else create_engine(str(connection_str))
+        if self.__engine.dialect.name == "sqlite":
+            with self.__engine.connect() as connection:
+                connection.execute(text("pragma foreign_keys=ON"))
         self.Session: sessionmaker[Session] = sessionmaker(bind=self.__engine)
         logger.info(f"Using database connection: {self.__engine.url}")
 
@@ -339,6 +358,15 @@ class DbManager:
             logger.info(f"{obo_name} OWL file already exists at {owl_file_path}")
         return owl_file_path
 
+    def _ontology_exists(self, obo_name: str) -> bool:
+        with Session(self.__engine) as session:
+            return (
+                session.query(models.Ontology)
+                .filter(models.Ontology.name.ilike(obo_name))
+                .first()
+                is not None
+            )
+
     def __load_ro_relation_types(
         self, session: Session, force_download: bool = False
     ) -> tuple[dict[str, int], int]:
@@ -376,45 +404,14 @@ class DbManager:
         )
 
     def __delete_ontology(self, session: Session, ontology: models.Ontology) -> None:
-        """Delete an ontology and all data that depends on it, then commit.
-
-        Dependent rows (parent-child links, relations, synonyms, identifiers,
-        xrefs and terms) are removed before the ontology itself so that no
-        foreign key constraint is violated.
-
-        Args:
-            session (Session): Active SQLAlchemy session.
-            ontology (models.Ontology): The ontology to remove.
-        """
-        term_ids: Select[tuple[int]] = select(models.Term.id).where(
-            models.Term.ontology_id == ontology.id
-        )
-        statements: list[Delete] = [
-            delete(models.ParentChild).where(
-                or_(
-                    models.ParentChild.parent_id.in_(other=term_ids),
-                    models.ParentChild.child_id.in_(other=term_ids),
-                )
-            ),
-            delete(models.Relation).where(
-                or_(
-                    models.Relation.subject_id.in_(term_ids),
-                    models.Relation.object_id.in_(other=term_ids),
-                )
-            ),
-            delete(table=models.Synonym).where(
-                models.Synonym.term_id.in_(other=term_ids)
-            ),
-            delete(table=models.Identifier).where(
-                models.Identifier.term_id.in_(other=term_ids)
-            ),
-            delete(table=models.XRef).where(models.XRef.term_id.in_(other=term_ids)),
-            delete(table=models.Term).where(models.Term.ontology_id == ontology.id),
-            delete(table=models.Ontology).where(models.Ontology.id == ontology.id),
-        ]
-        for statement in statements:
-            session.execute(statement)
+        """Delete an ontology and all data that depends on it."""
+        session.delete(ontology)
         session.commit()
+
+    def _recreate_db(self) -> None:
+        """Recreate all tables."""
+        models.Base.metadata.drop_all(bind=self.__engine)
+        models.Base.metadata.create_all(bind=self.__engine)
 
     def __parse_terms(
         self,
@@ -489,7 +486,7 @@ class DbManager:
         term_iri_id_dict: dict[str, int],
         force_download: bool,
         delete_files: bool,
-    ) -> dict[str, int]:
+    ) -> OntologyImportStatistics:
         """Download, parse and store a single ontology.
 
         Args:
@@ -501,7 +498,7 @@ class DbManager:
             delete_files (bool): Delete the OWL file after the import.
 
         Returns:
-            dict[str, int]: Number of inserted ``terms``, ``relations``,
+            OntologyImportStatistics: Number of inserted ``terms``, ``relations``,
                 ``synonyms``, ``identifiers`` and ``xrefs``.
         """
         logger.info("Parsing ontology: %s", obo_name)
@@ -547,13 +544,14 @@ class DbManager:
             os.remove(owl_file_path)
             logger.info(f"Removed downloaded file {owl_file_path}")
 
-        return {
-            "terms": parsed["term_count"],
-            "relations": len(relations),
-            "synonyms": len(parsed["synonyms"]),
-            "identifiers": len(parsed["identifiers"]),
-            "xrefs": len(parsed["xrefs"]),
-        }
+        return OntologyImportStatistics(
+            ontology=obo_name,
+            terms=parsed["term_count"],
+            relations=len(relations),
+            synonyms=len(parsed["synonyms"]),
+            identifiers=len(parsed["identifiers"]),
+            xrefs=len(parsed["xrefs"]),
+        )
 
     def __decide_if_ontology_import(
         self, session: Session, obo_name: str, overwrite: bool
@@ -568,7 +566,7 @@ class DbManager:
         """
         existing: models.Ontology | None = (
             session.query(models.Ontology)
-            .filter(models.Ontology.name == _ontology_name(obo_name))
+            .filter(models.Ontology.name.ilike(_ontology_name(obo_name)))
             .first()
         )
         if not existing:
@@ -589,7 +587,7 @@ class DbManager:
         overwrite=False,
         force_download: bool = False,
         delete_files: bool = False,
-    ) -> dict[str, int]:
+    ) -> ImportStatistics:
         """Import OBO ontologies into the database.
 
         Workflow:
@@ -611,10 +609,10 @@ class DbManager:
                 Defaults to False.
 
         Returns:
-            dict[str, int]: Number of inserted records per table (``relation_types``,
+            ImportStatistics: Number of inserted records per table (``relation_types``,
                 ``terms``, ``relations``, ``synonyms``, ``identifiers``, ``xrefs``).
         """
-        returned_data: dict[str, int] = defaultdict(int)
+        returned_data: ImportStatistics = ImportStatistics()
 
         if rebuild:
             models.Base.metadata.drop_all(bind=self.__engine)
@@ -629,14 +627,20 @@ class DbManager:
                 ro_relation_type_ids, inserted = self.__load_ro_relation_types(
                     session, force_download=force_download
                 )
-                returned_data["relation_types"] += inserted
+                returned_data.relation_types += inserted
                 if inserted:
                     session.commit()
 
             for obo_name in obo_names:
                 if not self.__decide_if_ontology_import(session, obo_name, overwrite):
+                    returned_data.skipped.append(
+                        {
+                            "obo_name": obo_name,
+                            "reason": "already exists and overwrite is False",
+                        }
+                    )
                     continue
-                counts: dict[str, int] = self.__import_ontology(
+                counts: OntologyImportStatistics = self.__import_ontology(
                     session,
                     obo_name,
                     ro_relation_type_ids,
@@ -644,8 +648,7 @@ class DbManager:
                     force_download,
                     delete_files,
                 )
-                for key, value in counts.items():
-                    returned_data[key] += value
+                returned_data.ontologies.append(counts)
 
         return returned_data
 
@@ -659,7 +662,7 @@ class DbManager:
             Optional[int]: The ID of the term if found, else None.
         """
         with self.session as session:
-            result: Row[tuple[int]] | None = (
+            result = (
                 session.query(_colexpr=models.Term.id)
                 .filter(models.Term.name == term)
                 .first()
@@ -668,26 +671,35 @@ class DbManager:
 
 
 def import_data(
+    obo_names: list[str],
     engine: Engine | None = None,
     force_download: bool = False,
     delete_files: bool = False,
-) -> dict[str, int]:
+    overwrite: bool = False,
+) -> ImportStatistics:
     """Import all data in database.
 
     Args:
+        obo_names (list[str]): List of OBO ontology names to import.
         engine (Optional[Engine]): SQLAlchemy engine. Defaults to None.
         force_download (bool, optional): If True, will force download the data, even if
             files already exist. If False, it will skip the downloading part if files
             already exist locally. Defaults to False.
         delete_files (bool, optional): If True, downloaded files are deleted after import.
             Defaults to False.
+        overwrite (bool, optional): If True, will overwrite existing data in the database.
+            Defaults to False.
 
     Returns:
-        Dict[str, int]: table=key and number of inserted=value
+        ImportStatistics: Number of inserted records per table (``relation_types``,
+            ``ontologies``) and skipped ontologies (``skipped``)
     """
     db_manager = DbManager(engine)
     return db_manager.import_data(
-        force_download=force_download, delete_files=delete_files
+        obo_names=obo_names,
+        force_download=force_download,
+        delete_files=delete_files,
+        overwrite=overwrite,
     )
 
 

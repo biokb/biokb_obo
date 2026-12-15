@@ -2,10 +2,11 @@ import logging
 import os.path
 import re
 import shutil
+from collections.abc import Sequence
 from typing import TypeVar
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
-from sqlalchemy import Engine, create_engine, or_
+from sqlalchemy import Engine, create_engine, func, or_, select
 from sqlalchemy.orm import sessionmaker
 from tqdm import tqdm
 
@@ -95,31 +96,45 @@ class TurtleCreator:
         """
         self.__ttls_folder = export_to_folder
 
-    def create_turtles(self) -> str:
+    def create_turtles(self, obo_names: list[str] | None = None) -> str:
         """Generate RDF Turtle files from the database.
         Returns:
             Path to the zip file containing all generated Turtle files.
         """
         logger.info("Starting turtle file generation process.")
         os.makedirs(self.__ttls_folder, exist_ok=True)
-        self._create_nodes()
-        self._create_parent_child()
-        self._create_relations()
-        self._create_icd11_xrefs()
+        # get ontology ids by obo names case insentitive
+        ontology_ids: list[int] | None = None
+        if obo_names:
+            with self.Session() as session:
+                stmt = select(models.Ontology.id).where(
+                    func.lower(models.Ontology.name).in_(
+                        [name.lower() for name in obo_names]
+                    )
+                )
+                ontology_ids = list(session.execute(stmt).scalars().all())
+
+        self._create_nodes(ontology_ids)
+        self._create_parent_child(ontology_ids)
+        self._create_relations(ontology_ids)
+        self._create_icd11_xrefs(ontology_ids)
 
         # Package everything into a zip file
         path_to_zip_file: str = self._create_zip_from_all_ttls()
         logger.info(f"Turtle files successfully packaged in {path_to_zip_file}")
         return path_to_zip_file
 
-    def _create_nodes(self) -> None:
+    def _create_nodes(self, ontology_ids: list[int] | None = None) -> None:
         logger.info("Creating RDF terms turtle file.")
 
         graph = get_empty_graph()
 
         with self.Session() as session:
+            stmt = select(models.Term)
+            if ontology_ids:
+                stmt = stmt.filter(models.Term.ontology_id.in_(ontology_ids))
             # Query all terms
-            terms: list[models.Term] = session.query(models.Term).all()
+            terms = session.execute(stmt).scalars().all()
 
             for term in tqdm(terms, desc="Creating terms triples"):
                 term_entity: URIRef = get_uri_ref(term.iri)
@@ -165,7 +180,7 @@ class TurtleCreator:
         graph.serialize(ttl_path, format="turtle")
         del graph
 
-    def _create_icd11_xrefs(self) -> None:
+    def _create_icd11_xrefs(self, ontology_ids: list[int] | None = None) -> None:
         logger.info("Creating icd11 xrefs file.")
 
         graph = get_empty_graph()
@@ -174,9 +189,12 @@ class TurtleCreator:
             models.XRef.database == "icd11.foundation", models.XRef.database == "MESH"
         )
         with self.Session() as session:
-            xrefs: list[models.XRef] = (
-                session.query(models.XRef).filter(filter_condition).all()
-            )
+            stmt = select(models.XRef).where(filter_condition)
+            if ontology_ids:
+                stmt = stmt.where(
+                    models.XRef.term.has(models.Term.ontology_id.in_(ontology_ids))
+                )
+            xrefs: Sequence[models.XRef] = session.execute(stmt).scalars().all()
 
             for xref in tqdm(xrefs, desc="Creating xref triples"):
                 term_node: URIRef = get_uri_ref(xref.term.iri)
@@ -193,16 +211,25 @@ class TurtleCreator:
         graph.serialize(ttl_path, format="turtle")
         del graph
 
-    def _create_parent_child(self) -> None:
+    def _create_parent_child(self, ontology_ids: list[int] | None = None) -> None:
         logger.info("Creating parent-child relations file.")
 
         graph = get_empty_graph()
 
         with self.Session() as session:
             # Query all parent-child relations
-            parent_child_relations: list[models.ParentChild] = session.query(
-                models.ParentChild
-            ).all()
+            query = session.query(models.ParentChild)
+            if ontology_ids:
+                query = query.filter(
+                    models.ParentChild.child.has(
+                        models.Term.ontology_id.in_(ontology_ids)
+                    )
+                ).filter(
+                    models.ParentChild.parent.has(
+                        models.Term.ontology_id.in_(ontology_ids)
+                    )
+                )
+            parent_child_relations: list[models.ParentChild] = query.all()
 
             for relation in tqdm(
                 parent_child_relations, desc="Creating parent-child triples"
@@ -231,13 +258,24 @@ class TurtleCreator:
             re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9]+", "_", name)).strip("_").upper()
         )
 
-    def _create_relations(self) -> None:
+    def _create_relations(self, ontology_ids: list[int] | None = None) -> None:
         logger.info("Creating domain-specific relations file.")
 
         graph = get_empty_graph()
 
         with self.Session() as session:
-            relations: list[models.Relation] = session.query(models.Relation).all()
+            query = session.query(models.Relation)
+            if ontology_ids:
+                query = query.filter(
+                    models.Relation.subject.has(
+                        models.Term.ontology_id.in_(ontology_ids)
+                    )
+                ).filter(
+                    models.Relation.object.has(
+                        models.Term.ontology_id.in_(ontology_ids)
+                    )
+                )
+            relations: list[models.Relation] = query.all()
 
             for relation in tqdm(relations, desc="Creating relation triples"):
                 subject: URIRef = get_uri_ref(relation.subject.iri)
@@ -278,6 +316,7 @@ class TurtleCreator:
 
 
 def create_turtles(
+    obo_names: list[str] | None = None,
     engine: Engine | None = None,
     export_to_folder: str | None = None,
 ) -> str:
@@ -299,4 +338,4 @@ def create_turtles(
     ttl_creator = TurtleCreator(engine=engine)
     if export_to_folder:
         ttl_creator._set_ttls_folder(export_to_folder)
-    return ttl_creator.create_turtles()
+    return ttl_creator.create_turtles(obo_names)

@@ -1,300 +1,158 @@
-# schemas.py
-from datetime import date as date_type
-from enum import Enum
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
-class OffsetLimit(BaseModel):
-    limit: Annotated[int, Field(le=100)] = 10
-    offset: int = 0
+ResultT = TypeVar("ResultT")
 
 
-class CountOffsetLimit(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    count: int
-    offset: int
-    limit: int
+class PaginationParams(BaseModel):
+    limit: Annotated[int, Field(ge=1, le=1000)] = 100
+    offset: Annotated[int, Field(ge=0)] = 0
 
 
-# -------------------------------------------------------------------
-# Location Schemas
-# -------------------------------------------------------------------
-class LocationBase(BaseModel):
-    locality: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-
-
-class Location(LocationBase):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-
-
-class LocationSearch(OffsetLimit):
-    """Fields for searching location records."""
-
-    id: Optional[int] = None
-    locality: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-
-
-class LocationSearchResult(CountOffsetLimit):
-    results: list[Location]
-
-
-# -------------------------------------------------------------------
-# Name Schemas
-# -------------------------------------------------------------------
-class NameBase(BaseModel):
-    """Shared fields for reading and creating Name records."""
-
-    rank: str
-    scientific_name: str
-    authorship: Optional[str] = None
-    status: Optional[str]
-    published_in_year: Optional[int]
-    published_in_page: Optional[int]
-    remarks: Optional[str]
-    family_id: Optional[int] = None
-
-
-class NameWithId(NameBase):
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-
-
-class Name(NameBase):
-    """Fields returned when reading a Name record from the DB."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    family_name: Optional[str] = None
-    reference: Optional["ReferenceWithId"] = None
-    type_materials: list["TypeMaterial"] = []
-
-
-class NameSearch(OffsetLimit):
-    """Fields for search."""
-
-    id: Optional[str] = None
-    rank: Optional[str] = None
-    scientific_name: Optional[str] = None
-    authorship: Optional[str] = None
-    status: Optional[str] = None
-    published_in_year: Optional[int] = None
-    published_in_page: Optional[int] = None
-    remarks: Optional[str] = None
-    reference_id: Optional[str] = None
-    family_id: Optional[int] = None
-
-
-class NameSearchResult(BaseModel):
+class SearchResponse(BaseModel, Generic[ResultT]):
     count: int
     limit: int
     offset: int
-    results: list[Name]
+    results: list[ResultT]
 
 
-class NameSearchSimilarNameResult(BaseModel):
-    calculate_with: Literal["exact", "levenshtein", "metaphone_jaro", "pattern_match"]
-    scientific_name: str
-    ipni_id: str
-    similarity: float = Field(le=1.0)
-
-
-# -------------------------------------------------------------------
-# Name Detail
-# -------------------------------------------------------------------
-class NameDetail(BaseModel):
-    """
-    A custom schema to return extended metadata for a given name ID,
-    including scientific name, reference title, family name, and
-    collector/locality from TypeMaterial.
-    """
-
-    name_id: str
-    scientific_name: str
-    reference_title: Optional[str] = None
-    family_name: Optional[str] = None
-    collector: Optional[str] = None
-    locality: Optional[str] = None
-
-
-# -------------------------------------------------------------------
-# Reference Schemas
-# -------------------------------------------------------------------
-class ReferenceBase(BaseModel):
-    doi: Optional[str] = None
-    alternative_id: Optional[str] = None
-    citation: Optional[str] = None
-    author: Optional[str] = None
-    issued: Optional[str] = None
-    volume: Optional[str] = None
-    issue: Optional[str] = None
-    page: Optional[str] = None
-    issn: Optional[str] = None
-    isbn: Optional[str] = None
-    link: Optional[str] = None
-    remarks: Optional[str] = None
-
-
-class ReferenceWithId(ReferenceBase):
-    id: str
-
-
-class NameShort(BaseModel):
-    id: str
-    scientific_name: str
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class Reference(ReferenceBase):
-    id: str
-    title: str
-    names_short: list[NameShort]
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class ReferenceSearch(ReferenceBase, OffsetLimit):
-    """Fields for searching references."""
-
-    id: Optional[str] = None
-    title: Optional[str] = None
-
-
-class ReferenceSearchResult(CountOffsetLimit):
-    results: list[Reference]
-
-
-# -------------------------------------------------------------------
-# Family Schemas
-# -------------------------------------------------------------------
-class FamilyBase(BaseModel):
-    family: Optional[str] = None
-    tax_id: Optional[int] = None
-
-
-class Family(FamilyBase):
-    id: str
-    name_ids: list[str]
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class FamilyWithId(FamilyBase):
-    id: Optional[str] = None
-
-
-class FamilySearch(OffsetLimit, FamilyWithId):
-    """Fields for searching family records."""
-
-    pass
-
-
-class FamilySearchResult(CountOffsetLimit):
-    results: list[FamilyWithId]
-
-
-# -------------------------------------------------------------------
-# NameRelation Schemas
-# -------------------------------------------------------------------
-class NameRelationBase(BaseModel):
-
-    type: str
-    related_name_id: Optional[str] = None
-    name_id: Optional[str] = None
-
-
-class NameRelation(NameRelationBase):
+class OntologySchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-
-
-class NameRelationType(str, Enum):
-    basionym = "BASIONYM"
-    conserved = "CONSERVED"
-    homotypic = "HOMOTYPIC"
-    later_homonym = "LATER_HOMONYM"
-    replacement_name = "REPLACEMENT_NAME"
-    spelling_correction = "SPELLING_CORRECTION"
-    superfluous = "SUPERFLUOUS"
-    isonymof = "isonymOf"
-    orthographicvariantof = "orthographicVariantOf"
-    validationof = "validationOf"
-
-
-class NameRelationSearch(OffsetLimit):
-    """Fields for searching name relations."""
-
-    name: Optional[str] = None
-    name_id: Optional[str] = None
-    type: Optional[NameRelationType] = None
-    related_name: Optional[str] = None
-    related_name_id: Optional[str] = None
-
-
-class NameRelationSimple(BaseModel):
     name: str
-    type: str
-    related_name: str
-    related_name_id: str
-    name_id: str
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class NameRelationSearchResult(CountOffsetLimit):
-    results: list[NameRelationSimple]
-    model_config = ConfigDict(from_attributes=True)
+    title: str | None
+    iri: str | None
+    version: str | None
+    date: str | None
+    description: str | None
+    license: str | None
 
 
-# -------------------------------------------------------------------
-# TypeMaterial Schemas
-# -------------------------------------------------------------------
-class TypeMaterialBase(BaseModel):
-    citation: Optional[str] = None
-    status: Optional[str] = None
-    institution_code: Optional[str] = None
-    catalog_number: Optional[str] = None
-    collector: Optional[str] = None
-    date: Optional[date_type] = None
-    remarks: Optional[str] = None
-    name_id: str
+class OntologySearch(PaginationParams):
+    id: int | None = None
+    name: str | None = None
+    title: str | None = None
+    iri: str | None = None
+    version: str | None = None
+    date: str | None = None
+    description: str | None = None
+    license: str | None = None
 
 
-class TypeMaterial(TypeMaterialBase):
+class TermSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    location_id: Optional[int] = None
+    iri: str
+    name: str
+    definition: str | None
+    ontology_id: int
 
 
-class TypeMaterialSearch(OffsetLimit):
-    """Fields for searching type material records."""
-
-    id: Optional[int] = None
-    citation: Optional[str] = None
-    status: Optional[str] = None
-    institution_code: Optional[str] = None
-    catalog_number: Optional[str] = None
-    collector: Optional[str] = None
-    date: Optional[date_type] = None
-    locality: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    remarks: Optional[str] = None
-    name_id: Optional[str] = None
+class TermSearch(PaginationParams):
+    id: int | None = None
+    iri: str | None = None
+    name: str | None = None
+    definition: str | None = None
+    ontology_id: int | None = None
 
 
-class TypeMaterialSearchResult(OffsetLimit):
-    results: list[TypeMaterial]
+class ParentChildSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    parent_id: int
+    child_id: int
+
+
+class ParentChildSearch(PaginationParams):
+    id: int | None = None
+    parent_id: int | None = None
+    child_id: int | None = None
+
+
+class RelationTypeSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    iri: str
+    name: str
+
+
+class RelationTypeSearch(PaginationParams):
+    id: int | None = None
+    iri: str | None = None
+    name: str | None = None
+
+
+class RelationSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    subject_id: int
+    object_id: int
+    relation_type_id: int
+
+
+class RelationSearch(PaginationParams):
+    id: int | None = None
+    subject_id: int | None = None
+    object_id: int | None = None
+    relation_type_id: int | None = None
+
+
+class SynonymSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    term_id: int
+    synonym: str
+    type: str | None
+
+
+class SynonymSearch(PaginationParams):
+    id: int | None = None
+    term_id: int | None = None
+    synonym: str | None = None
+    type: str | None = None
+
+
+class IdentifierSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    term_id: int
+    identifier: str
+
+
+class IdentifierSearch(PaginationParams):
+    id: int | None = None
+    term_id: int | None = None
+    identifier: str | None = None
+
+
+class XRefSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    term_id: int
+    database: str
+    reference_id: str
+    uri: str | None
+
+
+class XRefSearch(PaginationParams):
+    id: int | None = None
+    term_id: int | None = None
+    database: str | None = None
+    reference_id: str | None = None
+    uri: str | None = None
+
+
+class XRefsDatabasesSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    ontology_name: str
+    xref_database: str
+    count: int
