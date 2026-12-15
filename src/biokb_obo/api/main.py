@@ -25,7 +25,6 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Session, sessionmaker
-from traitlets import default
 
 from biokb_obo.api import schemas
 from biokb_obo.api.tags import Tag
@@ -471,7 +470,7 @@ class SynonymType(StrEnum):
 async def get_terms_by_synonym(
     db: DBSession,
     synonym: Annotated[str, Query(min_length=2)],
-    ontology_ids: Annotated[list[int], Query()] = [],
+    ontology_ids: Annotated[list[int] | None, Query()] = None,
     synonym_type: Annotated[SynonymType | None, Query()] = None,
 ) -> list[schemas.OntologySynonymSchema]:
     """Search terms by synonym."""
@@ -722,7 +721,7 @@ async def search_xrefs(
 )
 async def get_xrefs_databases(
     db: DBSession,
-    obo_names: Annotated[list[str], Query()] = [],
+    obo_names: Annotated[list[str] | None, Query()] = None,
 ) -> list[schemas.XRefsDatabasesSchema]:
     """Search and retrieve cross-reference databases and counts."""
     stmt = (
@@ -735,8 +734,9 @@ async def get_xrefs_databases(
         .group_by(models.Ontology.name, models.XRef.database)
         .order_by(models.Ontology.name, models.XRef.database)
     )
-    for obo_name in obo_names:
-        stmt = stmt.where(models.Ontology.name.ilike(obo_name))
+    if obo_names:
+        for obo_name in obo_names:
+            stmt = stmt.where(models.Ontology.name.ilike(obo_name))
     return [
         schemas.XRefsDatabasesSchema(
             ontology_name=row[0], xref_database=row[1], count=row[2]
