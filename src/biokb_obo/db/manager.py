@@ -103,13 +103,17 @@ def _create_ontology(
         models.Ontology: The flushed ontology record (its ``id`` is set).
     """
     metadata = onto.metadata
-    print("Metadata description:", metadata.description)
+    # Owlready2 raises AttributeError for an unregistered annotation property.
+    values = {
+        name: getattr(metadata, name) if onto.world._props.get(name) else []
+        for name in ("versionInfo", "description", "title")
+    }
     ontology = models.Ontology(
         name=onto.name,
         iri=onto.base_iri,
-        version=metadata.versionInfo[0] if metadata.versionInfo else None,
-        description="\n".join(metadata.description) if metadata.description else None,
-        title=metadata.title[0] if metadata.title else None,
+        version=values["versionInfo"][0] if values["versionInfo"] else None,
+        description="\n".join(values["description"]) if values["description"] else None,
+        title=values["title"][0] if values["title"] else None,
     )
     session.add(ontology)
     session.flush()

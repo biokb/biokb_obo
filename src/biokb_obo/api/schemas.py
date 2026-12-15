@@ -30,6 +30,24 @@ class OntologySchema(BaseModel):
     license: str | None
 
 
+class OntologySynonymSchema(BaseModel):
+    synonym_name: str
+    ontologies: list["TermOntologySchema"]
+
+
+class TermOntologySchema(BaseModel):
+    term_name: str
+    term_id: int
+    term_type: str
+    ontology_name: str
+    ontology_id: int
+
+
+class OntologyNameSchema(BaseModel):
+    id: int
+    name: str
+
+
 class OntologySearch(PaginationParams):
     id: int | None = None
     name: str | None = None
@@ -41,6 +59,16 @@ class OntologySearch(PaginationParams):
     license: str | None = None
 
 
+class OntologyStatisticsSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ontology_id: int
+    ontology_name: str
+    term_count: int
+    synonym_count: int
+    xref_count: int
+
+
 class TermSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -48,7 +76,7 @@ class TermSchema(BaseModel):
     iri: str
     name: str
     definition: str | None
-    ontology_id: int
+    ontology: OntologyNameSchema
 
 
 class TermSearch(PaginationParams):

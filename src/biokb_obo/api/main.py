@@ -1,8 +1,10 @@
 import logging
 import os
 import secrets
+from collections import defaultdict
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
+from enum import StrEnum
 from typing import Annotated, Any
 
 import uvicorn
@@ -23,6 +25,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Session, sessionmaker
+from traitlets import default
 
 from biokb_obo.api import schemas
 from biokb_obo.api.tags import Tag
@@ -46,6 +49,11 @@ logger = logging.getLogger(__name__)
 security = HTTPBasic()
 ADMIN_USERNAME = os.environ.get("OBO_API_USERNAME", "admin")
 ADMIN_PASSWORD = os.environ.get("OBO_API_PASSWORD", "admin")
+
+
+class SortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
 
 
 def _set_sqlite_pragmas(dbapi_connection, connection_record) -> None:
@@ -448,6 +456,147 @@ async def get_ontologies(
     return search_model(db, models.Ontology, filters)
 
 
+class SynonymType(StrEnum):
+    EXACT = "exact"
+    BROAD = "broad"
+    NARROW = "narrow"
+    RELATED = "related"
+
+
+@app.get(
+    "/terms_by_synonym/",
+    response_model=list[schemas.OntologySynonymSchema],
+    tags=[Tag.OBO],
+)
+async def get_terms_by_synonym(
+    db: DBSession,
+    synonym: Annotated[str, Query(min_length=2)],
+    ontology_ids: Annotated[list[int], Query()] = [],
+    synonym_type: Annotated[SynonymType | None, Query()] = None,
+) -> list[schemas.OntologySynonymSchema]:
+    """Search terms by synonym."""
+    stmt = (
+        select(
+            models.Synonym.synonym,
+            models.Synonym.type,
+            models.Term.name,
+            models.Term.id,
+            models.Ontology.name,
+            models.Ontology.id,
+        )
+        .select_from(models.Ontology)
+        .join(models.Term)
+        .join(models.Synonym)
+        .where(models.Synonym.synonym.ilike(synonym))
+    )
+    if synonym_type:
+        stmt = stmt.where(models.Synonym.type == synonym_type.value)
+    if ontology_ids:
+        stmt = stmt.where(models.Ontology.id.in_(ontology_ids))
+    logger.info(f"Executing statement: {stmt}")
+    results = db.execute(stmt).all()
+    return_values = defaultdict(list)
+
+    for s_name, s_type, t_name, t_id, o_name, o_id in results:
+        return_values[s_name].append((s_type, t_name, t_id, o_name, o_id))
+    return [
+        schemas.OntologySynonymSchema(
+            synonym_name=synonym_name,
+            ontologies=[
+                schemas.TermOntologySchema(
+                    term_name=t_name,
+                    term_id=t_id,
+                    term_type=t_type,
+                    ontology_name=o_name,
+                    ontology_id=o_id,
+                )
+                for t_type, t_name, t_id, o_name, o_id in values
+            ],
+        )
+        for synonym_name, values in return_values.items()
+    ]
+
+
+@app.get(
+    "/ontologies/statistics/",
+    response_model=list[schemas.OntologyStatisticsSchema],
+    tags=[Tag.OBO],
+)
+async def get_ontologies_statistics(
+    db: DBSession,
+) -> list[schemas.OntologyStatisticsSchema]:
+    """Search and retrieve ontologies."""
+    # get statistics for ontologies
+    stmt = select(models.Ontology.id, models.Ontology.name).select_from(models.Ontology)
+    ontologies = db.execute(stmt).all()
+    results: list[schemas.OntologyStatisticsSchema] = []
+    for ontology_id, ontology_name in ontologies:
+        stmt_count_terms = (
+            select(func.count(models.Term.id))
+            .select_from(models.Ontology)
+            .join(models.Term)
+            .where(models.Ontology.id == ontology_id)
+            .group_by(models.Ontology.id)
+        )
+        term_count = db.execute(stmt_count_terms).scalar()
+        stmt_count_synonyms = (
+            select(func.count(models.Synonym.id))
+            .select_from(models.Ontology)
+            .join(models.Term)
+            .join(models.Synonym)
+            .where(models.Ontology.id == ontology_id)
+            .group_by(models.Ontology.id)
+        )
+        synonym_count = db.execute(stmt_count_synonyms).scalar()
+        stmt_count_xrefs = (
+            select(func.count(models.XRef.id))
+            .select_from(models.Ontology)
+            .join(models.Term)
+            .join(models.XRef)
+            .where(models.Ontology.id == ontology_id)
+            .group_by(models.Ontology.id)
+        )
+        xref_count = db.execute(stmt_count_xrefs).scalar()
+
+        results.append(
+            schemas.OntologyStatisticsSchema(
+                ontology_id=ontology_id,
+                ontology_name=ontology_name,
+                term_count=term_count or 0,
+                synonym_count=synonym_count or 0,
+                xref_count=xref_count or 0,
+            )
+        )
+    return results
+
+
+@app.get(
+    "/ontology/names/suggest",
+    response_model=list[str],
+    tags=[Tag.OBO],
+)
+async def suggest_ontology_name(
+    db: DBSession,
+    name: Annotated[str, Query()],
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    order: Annotated[SortOrder, Query(description="Sort direction")] = SortOrder.ASC,
+) -> list[str]:
+    """Suggest ontologies starts with the given name."""
+    stmt_query = (
+        select(models.Ontology)
+        .where(models.Ontology.name.ilike(f"{name}%"))
+        .offset(offset)
+        .limit(limit)
+        .order_by(
+            models.Ontology.name.asc()
+            if order == SortOrder.ASC
+            else models.Ontology.name.desc()
+        )
+    )
+    return [ontology.name for ontology in db.execute(stmt_query).scalars().all()]
+
+
 @app.get(
     "/terms/",
     response_model=schemas.SearchResponse[schemas.TermSchema],
@@ -459,6 +608,33 @@ async def search_terms(
 ) -> dict[str, int | list[models.Base]]:
     """Search and retrieve terms."""
     return search_model(db, models.Term, filters)
+
+
+@app.get(
+    "/term/names/suggest",
+    response_model=list[str],
+    tags=[Tag.OBO],
+)
+async def suggest_term_name(
+    db: DBSession,
+    name: Annotated[str, Query()],
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    order: Annotated[SortOrder, Query(description="Sort direction")] = SortOrder.ASC,
+) -> list[str]:
+    """Suggest terms starts with the given name."""
+    stmt_query = (
+        select(models.Term)
+        .where(models.Term.name.ilike(f"{name}%"))
+        .offset(offset)
+        .limit(limit)
+        .order_by(
+            models.Term.name.asc()
+            if order == SortOrder.ASC
+            else models.Term.name.desc()
+        )
+    )
+    return [term.name for term in db.execute(stmt_query).scalars().all()]
 
 
 @app.get(
