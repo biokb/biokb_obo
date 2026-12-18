@@ -1,0 +1,47 @@
+services:
+  mysql-test:
+    image: docker.io/library/mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: test
+      MYSQL_USER: user
+      MYSQL_PASSWORD: password
+    ports:
+      - "13306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=root_password mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 25
+      start_period: 25s
+      
+  neo4j-test:
+    image: docker.io/library/neo4j:2026.10.2
+    environment:
+      NEO4J_AUTH: neo4j/testpassword
+      # GDS needs more heap than a bare Neo4j instance
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 2g
+      # GDS (and optionally APOC) automatically load on startup
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      # If you need both:
+      # NEO4J_PLUGINS: '["apoc", "graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: "gds.*"
+      NEO4J_dbms_security_procedures_allowlist: "gds.*"
+      # If you also use APOC, both comma-separated:
+      # NEO4J_dbms_security_procedures_unrestricted: "gds.*,apoc.*"
+      # NEO4J_dbms_security_procedures_allowlist: "gds.*,apoc.*"
+    ports:
+      - "17687:7687"
+      - "17474:7474"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null 2>&1 || exit 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 25
+      start_period: 25s
+    tmpfs:
+      - /data:rw,size=1g
+      

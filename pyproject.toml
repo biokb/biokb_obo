@@ -11,9 +11,11 @@ dependencies = [
     "click>=8.3.1",
     "cryptography>=46.0.3",
     "fastapi[standard]>=0.166.0",
+    "fastparquet>=2026.11.0",
     "neo4j>=6.4.1",
     "owlready2>=0.49",
     "pandas>=3.0.0",
+    "pyarrow>=26.0.1",
     "pymysql>=1.1.2",
     "rdflib>=7.5.0",
     "rdflib-neo4j>=1.1",
@@ -46,5 +48,10 @@ dev = [
     "ipykernel>=7.2.0",
 ]
 tests = [
+    "podman-compose>=1.6.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
 ]
+
+[project.scripts]
+biokb_obo = "biokb_obo.cli:main"
