@@ -1,0 +1,390 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/obottest.owl#"
+     xml:base="http://purl.obolibrary.org/obo/obottest.owl"
+     xmlns:dc="http://purl.org/dc/elements/1.1/"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:terms="http://purl.org/dc/terms/"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
+    <!-- ================================================================ -->
+    <!-- ONTOLOGY HEADER & METADATA                                       -->
+    <!-- ================================================================ -->
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/obottest.owl">
+        <owl:versionIRI rdf:resource="http://purl.obolibrary.org/obo/obottest/2026-12-17/obottest.owl"/>
+        <owl:versionInfo>2026-12-17</owl:versionInfo>
+        <dc:title>OBO Foundry Comprehensive Test Ontology</dc:title>
+        <dc:description>A synthetic OWL test ontology implementing all typical node types, edge types, axioms, and OBO-in-OWL metadata annotations found in OBO Foundry ontologies.</dc:description>
+        <terms:license rdf:resource="http://creativecommons.org/licenses/by/4.0/"/>
+        <oboInOwl:default-namespace>obo_test</oboInOwl:default-namespace>
+        <!-- OBO Foundry root term declaration (used by OLS and ROBOT) -->
+        <obo:IAO_0000700 rdf:resource="http://purl.obolibrary.org/obo/BFO_0000001"/>
+    </owl:Ontology>
+    <!-- ================================================================ -->
+    <!-- ANNOTATION PROPERTIES (OBO-in-OWL, IAO, DC, RDFS)                -->
+    <!-- ================================================================ -->
+    <!-- IAO Core Annotations -->
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000115">
+        <rdfs:label>definition</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000114">
+        <rdfs:label>has curation status</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000118">
+        <rdfs:label>alternative term</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000119">
+        <rdfs:label>definition source</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000231">
+        <rdfs:label>has obsolescence reason</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000700">
+        <rdfs:label>has ontology root term</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0100001">
+        <rdfs:label>term replaced by</rdfs:label>
+    </owl:AnnotationProperty>
+    <!-- OBO-in-OWL Standard Annotations -->
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#id">
+        <rdfs:label>id</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasOBONamespace">
+        <rdfs:label>has_obo_namespace</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasDbXref">
+        <rdfs:label>database_cross_reference</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym">
+        <rdfs:label>has_exact_synonym</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym">
+        <rdfs:label>has_related_synonym</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasNarrowSynonym">
+        <rdfs:label>has_narrow_synonym</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasBroadSynonym">
+        <rdfs:label>has_broad_synonym</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasAlternativeId">
+        <rdfs:label>has_alternative_id</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#consider">
+        <rdfs:label>consider</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#inSubset">
+        <rdfs:label>in_subset</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#created_by">
+        <rdfs:label>created_by</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#creation_date">
+        <rdfs:label>creation_date</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#default-namespace">
+        <rdfs:label>default-namespace</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#SubsetProperty">
+        <rdfs:label>subset_property</rdfs:label>
+    </owl:AnnotationProperty>
+    <!-- Custom Subset Definition (OBO slim) -->
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/obottest#goslim_generic">
+        <rdfs:label>Generic OBO slim</rdfs:label>
+        <rdfs:subPropertyOf rdf:resource="http://www.geneontology.org/formats/oboInOwl#SubsetProperty"/>
+    </owl:AnnotationProperty>
+    <!-- Dublin Core Annotations -->
+    <owl:AnnotationProperty rdf:about="http://purl.org/dc/elements/1.1/title"/>
+    <owl:AnnotationProperty rdf:about="http://purl.org/dc/elements/1.1/description"/>
+    <owl:AnnotationProperty rdf:about="http://purl.org/dc/terms/license"/>
+    <!-- ================================================================ -->
+    <!-- OBJECT PROPERTIES (RO / BFO Relations & Edge Characteristics)    -->
+    <!-- ================================================================ -->
+    <!-- part_of (BFO_0000050): Transitive, Inverse of has_part -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/BFO_0000050">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+        <owl:inverseOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000051"/>
+        <rdfs:label>part of</rdfs:label>
+        <oboInOwl:id>BFO:0000050</oboInOwl:id>
+        <obo:IAO_0000115>A core relation that holds between a part and its whole.</obo:IAO_0000115>
+    </owl:ObjectProperty>
+    <!-- has_part (BFO_0000051): Transitive -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/BFO_0000051">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+        <rdfs:label>has part</rdfs:label>
+        <oboInOwl:id>BFO:0000051</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- directly_has_part (OBOTEST_P0003): Simple property (not transitive) for cardinality restrictions in OWL 2 DL -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/OBOTEST_P0003">
+        <rdfs:subPropertyOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000051"/>
+        <rdfs:label>directly has part</rdfs:label>
+        <oboInOwl:id>OBOTEST:P0003</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- located_in (RO_0001025): Transitive, Domain & Range -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/RO_0001025">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+        <rdfs:domain rdf:resource="http://purl.obolibrary.org/obo/BFO_0000002"/>
+        <rdfs:range rdf:resource="http://purl.obolibrary.org/obo/BFO_0000002"/>
+        <rdfs:label>located in</rdfs:label>
+        <oboInOwl:id>RO:0001025</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- regulates (RO_0002211): Property Chain Axiom -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/RO_0002211">
+        <rdfs:domain rdf:resource="http://purl.obolibrary.org/obo/BFO_0000015"/>
+        <rdfs:range rdf:resource="http://purl.obolibrary.org/obo/BFO_0000015"/>
+        <owl:propertyChainAxiom rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/RO_0002211"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        </owl:propertyChainAxiom>
+        <rdfs:label>regulates</rdfs:label>
+        <oboInOwl:id>RO:0002211</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- positively_regulates (RO_0002213): SubPropertyOf regulates -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/RO_0002213">
+        <rdfs:subPropertyOf rdf:resource="http://purl.obolibrary.org/obo/RO_0002211"/>
+        <rdfs:label>positively regulates</rdfs:label>
+        <oboInOwl:id>RO:0002213</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- develops_from (RO_0002202): Transitive (kept simple/decidable in OWL 2 DL by omitting AsymmetricProperty) -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/RO_0002202">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+        <rdfs:label>develops from</rdfs:label>
+        <oboInOwl:id>RO:0002202</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- immediately develops from (OBOTEST_P0002): Asymmetric & Irreflexive (non-transitive, OWL 2 DL safe) -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/OBOTEST_P0002">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AsymmetricProperty"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#IrreflexiveProperty"/>
+        <rdfs:subPropertyOf rdf:resource="http://purl.obolibrary.org/obo/RO_0002202"/>
+        <rdfs:label>immediately develops from</rdfs:label>
+        <oboInOwl:id>OBOTEST:P0002</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- participates_in (RO_0000056) -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/RO_0000056">
+        <rdfs:domain rdf:resource="http://purl.obolibrary.org/obo/BFO_0000002"/>
+        <rdfs:range rdf:resource="http://purl.obolibrary.org/obo/BFO_0000015"/>
+        <rdfs:label>participates in</rdfs:label>
+        <oboInOwl:id>RO:0000056</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- adjacent_to (RO_0002220): Symmetric & Irreflexive -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/RO_0002220">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#SymmetricProperty"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#IrreflexiveProperty"/>
+        <rdfs:label>adjacent to</rdfs:label>
+        <oboInOwl:id>RO:0002220</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- has primary location (Functional Property example) -->
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/OBOTEST_P0001">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:label>has primary location</rdfs:label>
+        <oboInOwl:id>OBOTEST:P0001</oboInOwl:id>
+    </owl:ObjectProperty>
+    <!-- ================================================================ -->
+    <!-- DATA PROPERTIES (Typed Literal Edges)                            -->
+    <!-- ================================================================ -->
+    <owl:DatatypeProperty rdf:about="http://purl.obolibrary.org/obo/OBOTEST_D0001">
+        <rdfs:domain rdf:resource="http://purl.obolibrary.org/obo/BFO_0000040"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#float"/>
+        <rdfs:label>has typical mass in picograms</rdfs:label>
+        <oboInOwl:id>OBOTEST:D0001</oboInOwl:id>
+    </owl:DatatypeProperty>
+    <!-- ================================================================ -->
+    <!-- CLASSES (BFO Upper Level, Domain Classes, Defined, Obsolete)     -->
+    <!-- ================================================================ -->
+    <!-- Root: entity (BFO_0000001) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BFO_0000001">
+        <rdfs:label>entity</rdfs:label>
+        <oboInOwl:id>BFO:0000001</oboInOwl:id>
+        <obo:IAO_0000115>An entity is anything that exists or has existed or will exist.</obo:IAO_0000115>
+    </owl:Class>
+    <!-- continuant (BFO_0000002) - Disjoint with occurrent -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BFO_0000002">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000001"/>
+        <owl:disjointWith rdf:resource="http://purl.obolibrary.org/obo/BFO_0000003"/>
+        <rdfs:label>continuant</rdfs:label>
+        <oboInOwl:id>BFO:0000002</oboInOwl:id>
+    </owl:Class>
+    <!-- occurrent (BFO_0000003) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BFO_0000003">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000001"/>
+        <rdfs:label>occurrent</rdfs:label>
+        <oboInOwl:id>BFO:0000003</oboInOwl:id>
+    </owl:Class>
+    <!-- material entity (BFO_0000040) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BFO_0000040">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000002"/>
+        <rdfs:label>material entity</rdfs:label>
+        <oboInOwl:id>BFO:0000040</oboInOwl:id>
+    </owl:Class>
+    <!-- process (BFO_0000015) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BFO_0000015">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000003"/>
+        <rdfs:label>process</rdfs:label>
+        <oboInOwl:id>BFO:0000015</oboInOwl:id>
+    </owl:Class>
+    <!-- anatomical entity (OBOTEST_0000001) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/OBOTEST_0000001">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000040"/>
+        <rdfs:label>anatomical entity</rdfs:label>
+        <oboInOwl:id>OBOTEST:0000001</oboInOwl:id>
+        <oboInOwl:hasOBONamespace>anatomy</oboInOwl:hasOBONamespace>
+        <oboInOwl:inSubset rdf:resource="http://purl.obolibrary.org/obo/obottest#goslim_generic"/>
+    </owl:Class>
+    <!-- cell (CL_0000000): Full metadata, synonyms, xref, curation status -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_0000000">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000001"/>
+        <!-- Existential restriction edge (subClassOf some) -->
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000051"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000003"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:label>cell</rdfs:label>
+        <oboInOwl:id>CL:0000000</oboInOwl:id>
+        <oboInOwl:hasAlternativeId>OBOTEST:9990001</oboInOwl:hasAlternativeId>
+        <oboInOwl:hasOBONamespace>cell_ontology</oboInOwl:hasOBONamespace>
+        <obo:IAO_0000115>A material entity of anatomical origin that is capable of independent existence and reproduction.</obo:IAO_0000115>
+        <obo:IAO_0000114 rdf:resource="http://purl.obolibrary.org/obo/IAO_0000122"/>
+        <obo:IAO_0000119>PMID:12345678</obo:IAO_0000119>
+        <oboInOwl:hasExactSynonym>cellular unit</oboInOwl:hasExactSynonym>
+        <oboInOwl:hasRelatedSynonym>cytological unit</oboInOwl:hasRelatedSynonym>
+        <oboInOwl:hasNarrowSynonym>eukaryotic cell</oboInOwl:hasNarrowSynonym>
+        <oboInOwl:hasBroadSynonym>biological unit</oboInOwl:hasBroadSynonym>
+        <oboInOwl:hasDbXref>FMA:68646</oboInOwl:hasDbXref>
+        <oboInOwl:created_by>test_curator</oboInOwl:created_by>
+        <oboInOwl:creation_date>2026-12-17T12:00:00Z</oboInOwl:creation_date>
+        <rdfs:comment>Primary test class demonstrating all standard OBO metadata annotations.</rdfs:comment>
+    </owl:Class>
+    <!-- plasma membrane (OBOTEST_0000003) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/OBOTEST_0000003">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000001"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:label>plasma membrane</rdfs:label>
+        <oboInOwl:id>OBOTEST:0000003</oboInOwl:id>
+    </owl:Class>
+    <!-- biological process (GO_0008150) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/GO_0008150">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000015"/>
+        <rdfs:label>biological process</rdfs:label>
+        <oboInOwl:id>GO:0008150</oboInOwl:id>
+    </owl:Class>
+    <!-- Defined Class using EquivalentClass + IntersectionOf + Existential Restriction -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/OBOTEST_0000010">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/GO_0008150"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/RO_0002213"/>
+                        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/GO_0008150"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:label>positive regulation of biological process</rdfs:label>
+        <oboInOwl:id>OBOTEST:0000010</oboInOwl:id>
+        <obo:IAO_0000115>Any process that activates or increases the frequency, rate or extent of a biological process.</obo:IAO_0000115>
+    </owl:Class>
+    <!-- Class with Universal (allValuesFrom), Cardinality, and UnionOf Restrictions -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/OBOTEST_0000011">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+        <!-- Universal restriction (only) -->
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/RO_0001025"/>
+                <owl:allValuesFrom rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000001"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <!-- Qualified cardinality restriction (exactly 1) on a simple property -->
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_P0003"/>
+                <owl:qualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">1</owl:qualifiedCardinality>
+                <owl:onClass rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000003"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <!-- Union class expression (OR) -->
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/OBOTEST_0000001"/>
+                    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/BFO_0000040"/>
+                </owl:unionOf>
+            </owl:Class>
+        </rdfs:subClassOf>
+        <rdfs:label>restricted test cell</rdfs:label>
+        <oboInOwl:id>OBOTEST:0000011</oboInOwl:id>
+    </owl:Class>
+    <!-- Obsolete / Deprecated Class (no logical axioms, 'obsolete ' prefix, consider + replaced_by) -->
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/OBOTEST_0000099">
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+        <obo:IAO_0100001 rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+        <oboInOwl:consider rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000011"/>
+        <obo:IAO_0000231 rdf:resource="http://purl.obolibrary.org/obo/IAO_0000103"/>
+        <rdfs:label>obsolete test cell</rdfs:label>
+        <oboInOwl:id>OBOTEST:0000099</oboInOwl:id>
+        <obo:IAO_0000115>OBSOLETE. This term was deprecated because it duplicated CL:0000000.</obo:IAO_0000115>
+    </owl:Class>
+    <!-- ================================================================ -->
+    <!-- AXIOM ANNOTATIONS (Edge Metadata)                                -->
+    <!-- ================================================================ -->
+    <!-- Annotating the definition (IAO_0000115) of CL_0000000 with a DbXref -->
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>A material entity of anatomical origin that is capable of independent existence and reproduction.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>PMID:12345678</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    <!-- Annotating an exact synonym edge with provenance DbXref -->
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+        <owl:annotatedProperty rdf:resource="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+        <owl:annotatedTarget>cellular unit</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>OBOTEST:curator_note</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    <!-- Annotating a related synonym edge with provenance DbXref -->
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+        <owl:annotatedProperty rdf:resource="http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym"/>
+        <owl:annotatedTarget>cytological unit</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>PMID:12345678</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    <!-- Annotating a subClassOf edge with source evidence -->
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000001"/>
+        <oboInOwl:hasDbXref>OBOTEST:curator_note</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    <!-- ================================================================ -->
+    <!-- NAMED INDIVIDUALS (Metadata Individuals & Example Instances)     -->
+    <!-- ================================================================ -->
+    <!-- Standard IAO curation status individual -->
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/IAO_0000122">
+        <rdfs:label>ready for release</rdfs:label>
+    </owl:NamedIndividual>
+    <!-- Standard IAO obsolescence reason individual -->
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/IAO_0000103">
+        <rdfs:label>failed exploratory term</rdfs:label>
+    </owl:NamedIndividual>
+    <!-- Example Domain Instance with ObjectProperty and DataProperty assertions -->
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/OBOTEST_I0001">
+        <rdf:type rdf:resource="http://purl.obolibrary.org/obo/CL_0000000"/>
+        <obo:BFO_0000051 rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_I0002"/>
+        <obo:OBOTEST_D0001 rdf:datatype="http://www.w3.org/2001/XMLSchema#float">2.5</obo:OBOTEST_D0001>
+        <rdfs:label>example cell instance 1</rdfs:label>
+    </owl:NamedIndividual>
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/OBOTEST_I0002">
+        <rdf:type rdf:resource="http://purl.obolibrary.org/obo/OBOTEST_0000003"/>
+        <rdfs:label>example membrane instance 1</rdfs:label>
+    </owl:NamedIndividual>
+</rdf:RDF>
