@@ -69,7 +69,7 @@ class Neo4jImporter:
         """
         logger.info("Delete an existing graph in Neo4J with node label %s.", node_label)
         with self.driver.session() as session:
-            cypher: str = f"""MATCH (n) WHERE n:{node_label} and exists(n.{node_label})
+            cypher: str = f"""MATCH (n) WHERE n:{node_label} AND n.{node_label} IS NOT NULL
                 CALL (n) {{
                 WITH n
                 DETACH DELETE n
@@ -149,21 +149,15 @@ class Neo4jImporter:
             )
             session.run(cypher).consume()
 
-        auth_data = {
-            "uri": self.neo4j_uri,
-            "database": "neo4j",
-            "user": self.neo4j_user,
-            "pwd": self.neo4j_pwd,
-        }
-
         config = Neo4jStoreConfig(
-            auth_data=auth_data,
             custom_prefixes={},
             handle_vocab_uri_strategy=HANDLE_VOCAB_URI_STRATEGY.IGNORE,
             batching=True,
         )
 
-        neo4j_db = Graph(store=Neo4jStore(config=config))
+        neo4j_db = Graph(
+            store=Neo4jStore(config=config, neo4j_driver=self.driver)
+        )
         return neo4j_db
 
     def import_neo4j(self, delete_existing_graph: bool = False) -> bool:

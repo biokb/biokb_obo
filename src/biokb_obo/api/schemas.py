@@ -184,3 +184,23 @@ class XRefsDatabasesSchema(BaseModel):
     ontology_name: str
     xref_database: str
     count: int
+
+
+# Schema for Pytests
+
+
+class TermSchemaForPytest(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    iri: str
+    name: str
+    definition: str | None
+    ontology_id: int
+    ontology: OntologySchema
+    synonyms: list[SynonymSchema]
+    identifiers: list[IdentifierSchema]
+    xrefs: list[XRefSchema]
+    children_relationships: list[ParentChildSchema]
+    outgoing_relations: list[RelationSchema]
+    incoming_relations: list[RelationSchema]

@@ -6,13 +6,14 @@ from collections.abc import Sequence
 from typing import TypeVar
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
-from sqlalchemy import Engine, create_engine, func, or_, select
+from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import sessionmaker
 from tqdm import tqdm
 
 from biokb_obo import constants
 from biokb_obo.constants import EXPORT_FOLDER
 from biokb_obo.db import models
+from biokb_obo.db.tools import get_engine
 from biokb_obo.rdf import namespaces
 
 logger = logging.getLogger(__name__)
@@ -76,17 +77,13 @@ def get_resource_label(iri: str) -> str:
 class TurtleCreator:
     """Factory class for generating RDF Turtle files from OBO database."""
 
-    pass  # noqa: PIE790
-
     def __init__(
         self,
         engine: Engine | None = None,
+        connection_str: str | None = None,
     ):
         self.__ttls_folder = EXPORT_FOLDER
-        connection_str = os.getenv(
-            "CONNECTION_STR", constants.DB_DEFAULT_CONNECTION_STR
-        )
-        self.__engine = engine if engine else create_engine(str(connection_str))
+        self.__engine = engine if engine else get_engine(connection_str)
         self.Session = sessionmaker(bind=self.__engine)
 
     def _set_ttls_folder(self, export_to_folder: str) -> None:

@@ -5,38 +5,22 @@ from collections import defaultdict
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from sqlalchemy import (
-    Engine,
-    NullPool,
-    StaticPool,
-    String,
-    Text,
-    create_engine,
-    event,
-    func,
-    select,
-    text,
-)
+from sqlalchemy import Engine, String, Text, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from biokb_obo.api import schemas
 from biokb_obo.api.tags import Tag
-from biokb_obo.constants import (
-    DB_DEFAULT_CONNECTION_STR,
-    NEO4J_PASSWORD,
-    NEO4J_URI,
-    NEO4J_USER,
-    ZIPPED_TTLS_PATH,
-)
+from biokb_obo.constants import NEO4J_PASSWORD, NEO4J_URI, NEO4J_USER, ZIPPED_TTLS_PATH
 from biokb_obo.db import manager, models
-from biokb_obo.rdf.neo4j_importer import Neo4jImporter
+from biokb_obo.db.tools import get_engine
+from biokb_obo.neo4j.neo4j_importer import Neo4jImporter
 from biokb_obo.rdf.turtle import TurtleCreator
 
 # Configure logging
@@ -53,48 +37,6 @@ ADMIN_PASSWORD = os.environ.get("OBO_API_PASSWORD", "admin")
 class SortOrder(StrEnum):
     ASC = "asc"
     DESC = "desc"
-
-
-def _set_sqlite_pragmas(dbapi_connection, connection_record) -> None:
-    if dbapi_connection.__class__.__module__.startswith("sqlite3"):
-        cursor = dbapi_connection.cursor()
-        try:
-            cursor.execute("PRAGMA foreign_keys = ON")
-            cursor.execute("PRAGMA journal_mode = WAL")
-            cursor.execute("PRAGMA busy_timeout = 5000")
-        finally:
-            cursor.close()
-
-
-def get_engine() -> Engine:
-    db_url = os.getenv("CONNECTION_STR", DB_DEFAULT_CONNECTION_STR)
-    if db_url.startswith("sqlite"):
-        is_memory = ":memory:" in db_url
-        sqlite_kwargs: dict[str, Any] = {
-            "connect_args": {"check_same_thread": False},
-        }
-        if is_memory:
-            sqlite_kwargs["poolclass"] = StaticPool
-        else:
-            sqlite_kwargs["poolclass"] = NullPool
-
-        engine = create_engine(db_url, **sqlite_kwargs)
-        event.listen(engine, "connect", _set_sqlite_pragmas)
-        return engine
-
-    engine: Engine = create_engine(
-        db_url,
-        pool_pre_ping=True,
-        pool_recycle=int(os.environ.get("DB_POOL_RECYCLE", "1800")),
-        pool_size=int(os.environ.get("DB_POOL_SIZE", "10")),
-        max_overflow=int(os.environ.get("DB_POOL_MAX_OVERFLOW", "20")),
-        pool_timeout=int(os.environ.get("DB_POOL_TIMEOUT", "10")),
-    )
-    if engine.dialect.name == "sqlite":
-        with engine.connect() as connection:
-            connection.execute(text("PRAGMA foreign_keys=ON"))
-
-    return engine
 
 
 @asynccontextmanager
@@ -225,6 +167,11 @@ def verify_credentials(
             headers={"WWW-Authenticate": "Basic"},
         )
     return credentials.username
+
+
+@app.get("/")
+def read_root() -> dict[str, str]:
+    return {"status": "ok"}
 
 
 ###############################################################################

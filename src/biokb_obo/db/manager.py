@@ -6,11 +6,12 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import owlready2.namespace
+import pandas as pd
 import requests
 from owlready2 import ThingClass, get_ontology
 from owlready2.class_construct import Restriction
 from pydantic import BaseModel
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.session import Session
 from tqdm import tqdm
@@ -21,6 +22,7 @@ from biokb_obo.constants import (
     URL_DOWNLOAD_TEMPLATE,
 )
 from biokb_obo.db import models
+from biokb_obo.db.tools import get_engine
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
@@ -299,10 +301,7 @@ class DbManager:
         """
         self.__data_folder: str = DATA_FOLDER
         connection_str: str = os.getenv("CONNECTION_STR", DB_DEFAULT_CONNECTION_STR)
-        self.__engine: Engine = engine if engine else create_engine(str(connection_str))
-        if self.__engine.dialect.name == "sqlite":
-            with self.__engine.connect() as connection:
-                connection.execute(text("pragma foreign_keys=ON"))
+        self.__engine: Engine = engine if engine else get_engine(connection_str)
         self.Session: sessionmaker[Session] = sessionmaker(bind=self.__engine)
         logger.info(f"Using database connection: {self.__engine.url}")
 
@@ -314,6 +313,22 @@ class DbManager:
             Session: SQLAlchemy session
         """
         return self.Session()
+
+    def export_parquets(self, output_folder: str | None = None) -> None:
+        """Export database tables to Parquet files.
+
+        Args:
+            output_folder (str | None): Folder to save Parquet files. If None, defaults to the data folder.
+        """
+        if output_folder is None:
+            output_folder = os.path.join(self.__data_folder, "parquets")
+        os.makedirs(output_folder, exist_ok=True)
+        with self.__engine.connect() as conn:
+            for tbl in inspect(self.__engine).get_table_names():
+                df = pd.read_sql_table(tbl, conn)
+                df.to_parquet(
+                    os.path.join(output_folder, f"{tbl}.parquet"), index=False
+                )
 
     def _set_data_folder(self, data_folder: str) -> None:
         """Sets the data folder path.
